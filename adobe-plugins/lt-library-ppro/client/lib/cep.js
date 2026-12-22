@@ -254,6 +254,13 @@
     return hits.length === 1 ? hits[0].name : '';
   }
 
+  /** Dữ liệu ảnh mẫu nằm trong MOGRT. Đọc bất đồng bộ vì file có thể đang được Google Drive tải về. */
+  async function mogrtPhoto(file, entry) {
+    const en = inAegraphic(await fs.promises.readFile(file)).find((x) => x.name === entry);
+    if (!en) throw new Error('Không tìm thấy ảnh mẫu trong template.');
+    return zipData(en);
+  }
+
   /**
    * Tạo MOGRT mới với ảnh khác. photos: [{ entry, data }].
    * name PHẢI khác nhau giữa các bản: trùng tên thì Premiere lấy lại ảnh cũ trong bộ nhớ đệm dù file đã đúng.
@@ -357,5 +364,5 @@
     });
   }
 
-  window.LT = { mogrtFootage, mogrtWithPhotos, pickImage, findMovedLib, watchLibrary, mogrtCapsuleId, readZipEntry, confirm: confirmBox, listShows, filterTemplates, showLabel, fileUrl, reveal, NO_SHOW, fs, path, initHost, callHost, pickFolder, listTemplates, slug, store, h, toast };
+  window.LT = { mogrtPhoto, mogrtFootage, mogrtWithPhotos, pickImage, findMovedLib, watchLibrary, mogrtCapsuleId, readZipEntry, confirm: confirmBox, listShows, filterTemplates, showLabel, fileUrl, reveal, NO_SHOW, fs, path, initHost, callHost, pickFolder, listTemplates, slug, store, h, toast };
 })();

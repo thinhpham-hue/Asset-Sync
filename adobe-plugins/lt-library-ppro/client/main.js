@@ -16,6 +16,7 @@ const state = {
   collapsed: store.get('collapsed', {}),   // show → true nếu đang thu gọn
   selectedId: null,
   values: {},          // giá trị đang nhập cho template đang chọn
+  ghost: store.get('ghost', true),   // hiện mờ ảnh mẫu của template trong ô canh ảnh
   photos: {},          // nhãn → { path, img, zoom, x, y, dirty } ảnh đang canh cho template có ảnh
   track: 'auto',
   seq: null,
@@ -205,12 +206,40 @@ async function mogrtFor(t) {
   return file;
 }
 
+/** Ảnh mẫu của template, thu nhỏ để hiện mờ (chỉ trong panel, không xuất ra clip). Nhớ lại theo từng phiên bản. */
+const ghosts = new Map();
+function ghostUrl(t, spec) {
+  const key = [tkey(t), t.version, spec.entry].join('|');
+  if (!ghosts.has(key)) {
+    ghosts.set(key, (async () => {
+      const url = URL.createObjectURL(new Blob([await LT.mogrtPhoto(t.mogrtPath, spec.entry)]));
+      try {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const c = document.createElement('canvas');
+        const k = Math.min(1, 500 / Math.max(spec.width, spec.height));
+        c.width = Math.round(spec.width * k); c.height = Math.round(spec.height * k);
+        c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+        return c.toDataURL('image/png');
+      } finally { URL.revokeObjectURL(url); }
+    })().catch(() => { ghosts.delete(key); return ''; }));   // không đọc được thì thôi, vẫn canh ảnh bình thường
+  }
+  return ghosts.get(key);
+}
+
 /** Ô chọn ảnh + canh ảnh: kéo để di chuyển, thanh trượt hoặc lăn chuột để phóng. */
 function photoInputs(t) {
   return (t.photos || []).map((spec) => {
     const p = state.photos[spec.label];
     const canvas = h('canvas', { class: 'photo-canvas' + (p ? '' : ' empty'), title: p ? 'Kéo để canh ảnh, lăn chuột để phóng' : 'Bấm để chọn ảnh' });
     drawPhoto(canvas, spec, p);
+    const ghost = h('img', { class: 'photo-ghost', alt: '' });
+    const showGhost = () => {
+      ghost.hidden = true;
+      if (state.ghost) ghostUrl(t, spec).then((u) => { if (u && state.ghost) { ghost.src = u; ghost.hidden = false; } });
+    };
+    showGhost();
     let slider = null, position = null;
     if (p) {
       const k = [spec.width / p.img.naturalWidth, spec.height / p.img.naturalHeight];
@@ -253,10 +282,12 @@ function photoInputs(t) {
     } else canvas.addEventListener('click', () => choosePhoto(spec.label));
     const keep = !p && state.clip && matchClip() && tkey(matchClip().t) === tkey(t);
     return h('div', { class: 'field' }, h('span', {}, spec.label, h('span', { class: 'counter' }, `${spec.width}×${spec.height}`)),
-      h('div', { class: 'photo-row' }, canvas,
+      h('div', { class: 'photo-row' }, h('div', { class: 'photo-frame' }, canvas, ghost),
         h('div', { class: 'photo-side' },
           h('button', { onClick: () => choosePhoto(spec.label) }, p ? 'Đổi ảnh…' : 'Chọn ảnh…'),
           slider, position,
+          h('label', { class: 'photo-toggle small', title: 'Ảnh mẫu của team animation, chỉ hiện trong panel' },
+            h('input', { type: 'checkbox', checked: state.ghost, onChange: (e) => { state.ghost = e.target.checked; store.set('ghost', state.ghost); showGhost(); } }), 'Hiện mờ ảnh mẫu'),
           p ? h('div', { class: 'muted small ellipsis', title: p.path }, LT.path.basename(p.path)) : null,
           h('div', { class: 'muted small' }, p ? 'Kéo ảnh hoặc nhập X, Y để đổi vị trí.' : keep ? 'Clip đang giữ ảnh hiện tại. Chọn ảnh nếu muốn đổi.' : 'Dùng file PNG hoặc JPG.'))));
   });

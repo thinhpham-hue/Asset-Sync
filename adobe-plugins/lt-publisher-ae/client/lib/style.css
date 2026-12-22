@@ -154,3 +154,9 @@ button.icon.off { opacity: .4; }
 .photo-pos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .photo-pos label { display: flex; align-items: center; gap: 4px; margin: 0; }
 .photo-pos input { width: 64px; padding: 3px 5px; }
+
+.photo-frame { position: relative; flex: none; line-height: 0; align-self: flex-start; }
+.photo-ghost { position: absolute; left: 1px; top: 1px; width: calc(100% - 2px); height: calc(100% - 2px); object-fit: contain; opacity: .4; pointer-events: none; }
+.photo-ghost[hidden] { display: none; }
+.photo-toggle { display: flex; align-items: center; gap: 6px; margin: 0; cursor: pointer; }
+.photo-toggle input { width: auto; margin: 0; }
