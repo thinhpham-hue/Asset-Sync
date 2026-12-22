@@ -33,7 +33,7 @@ LT.callHost = async (fn, p) => fn === 'lt_seqInfo' ? { open: true, name: 'Seq 01
   : fn === 'lt_selSig' ? (window.__sel ? window.__sel.clipName : '')
   : fn === 'lt_readSelected' ? (() => { if (!window.__sel) throw new Error('Hãy chọn một clip lower third (MOGRT) trên timeline.'); return window.__sel; })()
   : fn === 'lt_applySelected' ? (window.__applied = p, { missing: [] })
-  : fn === 'lt_upgradeSelected' ? (window.__replaced.push(p), { created: [{ name: 'LT · Robert', track: 3, from: 2 }], notes: [] }) : {};
+  : fn === 'lt_upgradeSelected' ? (window.__replaced.push(p), { created: [window.__reply || { name: 'LT · Robert', track: 3, from: 2 }], notes: [] }) : {};
 LT.store.set('libDir', 'H:\\Lib');
 </script>
 <script src="../lt-library-ppro/client/main.js"></script>

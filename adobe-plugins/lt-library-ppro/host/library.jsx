@@ -288,10 +288,39 @@ function lt_freeTrackAbove(seq, from, start, end) {
   return seq.videoTracks.numTracks - 1;
 }
 
+/** Lý do không nên thay clip tại chỗ (sẽ làm mất phần editor đã chỉnh); '' nếu thay được. */
+function lt_keepReason(seq, track, clip, warnings) {
+  var tr = seq.videoTracks[track], EPS = 0.02;
+  if (warnings.length) return 'Motion/Opacity có keyframe';
+  if (clip.inPoint.seconds > EPS) return 'clip đã bị cắt phần đầu';
+  try { if (tr.isLocked()) return 'track đang khoá'; } catch (e) {}
+  for (var i = 0; i < clip.components.numItems; i++) {
+    var c = clip.components[i];
+    if (!LT_COPY_COMPONENTS[c.matchName] && c.matchName !== 'AE.ADBE Capsule') return 'có effect thêm tay (' + c.displayName + ')';
+  }
+  try {
+    for (var k = 0; k < tr.transitions.numItems; k++) {
+      var x = tr.transitions[k];
+      if (x.end.seconds > clip.start.seconds - EPS && x.start.seconds < clip.end.seconds + EPS) return 'có transition';
+    }
+  } catch (e2) {}
+  return '';
+}
+
+/** Xoá các đoạn còn lại của clip có nodeId trên track (trừ clip mới). */
+function lt_removeNode(track, nodeId, keepId) {
+  for (var i = track.clips.numItems - 1; i >= 0; i--) {
+    var c = track.clips[i];
+    if (c.nodeId === nodeId && c.nodeId !== keepId) c.remove(false, false);
+  }
+}
+
 /**
  * Với mỗi clip MOGRT đang chọn: chèn template mới ở track trống ngay phía trên, cùng điểm bắt đầu,
  * chép text (khớp theo nhãn trường, nhãn khác thì theo thứ tự), độ dài, tên clip, Motion/Opacity.
- * Clip cũ giữ nguyên. payload: { mogrtPath, duration }
+ * Clip cũ giữ nguyên. payload: { mogrtPath, duration, values, inPlace }
+ * inPlace (đổi ảnh của chính clip đó): thay ngay trên track cũ, không thêm layer. Chỉ khi clip có thứ không chép
+ * sang được (effect thêm tay, keyframe, transition, cắt đầu) thì mới tạo ở track trên và giữ clip cũ.
  */
 function lt_upgradeSelected(p) {
   var seq = lt_seq();
@@ -323,10 +352,26 @@ function lt_upgradeSelected(p) {
     var untrimmed = old.inPoint.seconds < fps / 2 && oldFull > 0 && Math.abs(oldDur - oldFull) < fps;
     // Track phải trống suốt độ dài template mới, vì Premiere chèn MOGRT với độ dài đầy đủ trước khi cắt.
     var span = Math.max(oldDur, p.duration || 0);
-    var vIdx = lt_freeTrackAbove(seq, oldTrack + 1, start, start + span);
+    // Thay tại chỗ: lưu lại mọi thứ của clip cũ trước, vì chèn đè xong thì clip cũ không còn đọc được.
+    var oldName = old.name, oldId = old.nodeId, oldEnd = old.end.seconds, oldEndTicks = old.end.ticks, oldDisabled = false, raws = {};
+    try { oldDisabled = !!old.disabled; } catch (eD) {}
+    var inPlace = !!p.inPlace && olds.length === 1, keep = '', room = true;
+    if (inPlace) {
+      keep = lt_keepReason(seq, oldTrack, old, warnings);
+      var others = seq.videoTracks[oldTrack].clips;
+      for (var z = 0; z < others.numItems; z++) {
+        if (others[z].nodeId !== oldId && others[z].start.seconds < start + span - 0.001 && others[z].end.seconds > start + 0.001) room = false;
+      }
+      var oc = old.getMGTComponent();
+      for (var w = 0; w < oc.properties.numItems; w++) {
+        try { var rv = oc.properties[w].getValue(); if (lt_parseTextValue(rv)) raws[oc.properties[w].displayName] = rv; } catch (eR) {}
+      }
+    }
+    var here = inPlace && !keep && room;
+    var vIdx = here ? oldTrack : lt_freeTrackAbove(seq, oldTrack + 1, start, start + span);
 
     var item = seq.importMGT(p.mogrtPath, lt_ticks(start), vIdx, 0);
-    if (!item) { notes.push(old.name + ': Premiere không chèn được template mới'); continue; }
+    if (!item) { notes.push(oldName + ': Premiere không chèn được template mới'); continue; }
 
     var comp = item.getMGTComponent();
     var fresh = lt_textParams(item);
@@ -337,16 +382,25 @@ function lt_upgradeSelected(p) {
     for (var b = 0; b < fresh.length; b++) {
       var val = given && given.hasOwnProperty(fresh[b].label) ? given[fresh[b].label]
         : byLabel.hasOwnProperty(fresh[b].label) ? byLabel[fresh[b].label] : (b < texts.length ? texts[b].text : null);
+      // Cùng template: giữ cả font, cỡ chữ editor đã chỉnh trong Essential Graphics.
+      if (raws.hasOwnProperty(fresh[b].label)) { try { lt_findParam(comp, fresh[b].label).setValue(raws[fresh[b].label], true); } catch (eW) {} }
       if (val === null) { warnings.push('trường "' + fresh[b].label + '" không có ở clip cũ, để mặc định'); continue; }
       lt_setText(lt_findParam(comp, fresh[b].label), val);
     }
-    if (!untrimmed) {
-      try { item.end = lt_time(old.end.ticks); } catch (e4) { warnings.push('không đặt được độ dài giống clip cũ'); }
+    if (here) lt_removeNode(seq.videoTracks[oldTrack], oldId, item.nodeId);   // clip cũ dài hơn thì còn sót phần đuôi
+    if (inPlace ? Math.abs(item.end.seconds - oldEnd) > fps / 2 : !untrimmed) {
+      try { item.end = lt_time(oldEndTicks); } catch (e4) { warnings.push('không đặt được độ dài giống clip cũ'); }
     }
-    try { item.name = old.name; } catch (e5) {}
+    try { item.name = oldName; } catch (e5) {}
     lt_writeComponents(item, comps);
-    done.push({ name: old.name, track: vIdx + 1, from: oldTrack + 1 });
-    if (warnings.length) notes.push(old.name + ': ' + warnings.join('; '));
+    if (inPlace) {
+      if (oldDisabled) { try { item.disabled = true; } catch (e6) {} }
+      // Sát bên có clip khác: không chèn đè được cả độ dài template → clip mới ở track trên, bỏ clip cũ.
+      if (!here && !keep) lt_removeNode(seq.videoTracks[oldTrack], oldId, item.nodeId);
+      if (!keep) { try { item.setSelected(true, true); } catch (e7) {} }
+    }
+    done.push({ name: oldName, track: vIdx + 1, from: oldTrack + 1, inPlace: here, kept: keep });
+    if (warnings.length) notes.push(oldName + ': ' + warnings.join('; '));
   }
   return { created: done, notes: notes };
 }

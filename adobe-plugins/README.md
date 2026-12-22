@@ -124,7 +124,9 @@ Với mỗi clip đang chọn, plugin tạo một clip mới ở track trống n
 - Kích thước ảnh mẫu chính là khung cắt (vd 800×1000): ảnh editor chọn luôn được cắt về đúng kích thước này, nên không cần expression canh ảnh.
 
 **Premiere:** chọn template, bấm **Chọn ảnh**, kéo ảnh để canh mặt, dùng thanh trượt hoặc lăn chuột để phóng, rồi chèn.
-- Đổi ảnh của clip đã chèn: chọn clip, đổi hoặc canh lại ảnh, bấm **Cập nhật clip với ảnh mới**. Clip mới nằm ở track trên, clip cũ giữ nguyên.
+- Đổi ảnh của clip đã chèn: chọn clip, đổi hoặc canh lại ảnh, bấm **Cập nhật clip với ảnh mới**. Clip được thay ngay tại chỗ.
+  - Sát bên có clip khác, không đủ chỗ cho cả độ dài template: clip chuyển lên track trên.
+  - Clip có effect thêm tay, keyframe Motion/Opacity, transition hoặc bị cắt phần đầu: tạo clip mới ở track trên và giữ clip cũ, để không mất phần đó.
 - Tab Hàng loạt chưa hỗ trợ template có ảnh.
 
 Cách hoạt động: Premiere không cho script đổi ảnh trên clip, nên panel tạo một MOGRT riêng chứa ảnh đã cắt. Mỗi bản có `capsuleName` riêng

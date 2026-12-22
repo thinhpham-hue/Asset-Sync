@@ -420,8 +420,8 @@ function viewDetail(t) {
   let actions;
   if (!c) actions = [insertBtn(true)];
   else if (same && !m.old && photosDirty(t)) {
-    actions = [h('button', { class: 'primary block', disabled: state.busy || !state.seq?.open, onClick: () => upgradeSelected(t),
-      title: 'Tạo clip mới với ảnh này ở track phía trên. Clip cũ giữ nguyên.' }, 'Cập nhật clip với ảnh mới'),
+    actions = [h('button', { class: 'primary block', disabled: state.busy || !state.seq?.open, onClick: () => upgradeSelected(t, true),
+      title: 'Thay ảnh và chữ ngay trên clip này, không thêm layer.' }, 'Cập nhật clip với ảnh mới'),
     h('button', { class: 'block', style: 'margin-top:6px', disabled: state.busy, onClick: () => applyClip(t) }, 'Chỉ sửa chữ, giữ ảnh cũ'), insertBtn(false)];
   } else if (same && !m.old) {
     actions = [h('button', { class: 'primary block', disabled: state.busy, onClick: () => applyClip(t) }, 'Cập nhật clip'), insertBtn(false)];
@@ -470,8 +470,11 @@ function closeClip() {
   render();
 }
 
-/** Tạo clip mới bằng template t cho mỗi lower third đang chọn trên timeline, giữ nội dung; clip cũ giữ nguyên. */
-async function upgradeSelected(t) {
+/**
+ * Tạo clip mới bằng template t cho mỗi lower third đang chọn trên timeline, giữ nội dung; clip cũ giữ nguyên.
+ * inPlace: đổi ảnh của chính clip đang chọn → thay ngay trên clip đó.
+ */
+async function upgradeSelected(t, inPlace = false) {
   const over = overLimit(t, state.values);
   if (over) return toast(`"${over.label}" vượt quá ${over.maxChars} ký tự`, 'error');
   if (needPhotos(t)) return;
@@ -479,7 +482,19 @@ async function upgradeSelected(t) {
   state.busy = true; render();
   try {
     const r = await callHost('lt_upgradeSelected', { mogrtPath: await mogrtFor(t), duration: t.duration || 0,
-      values: state.clip ? hostValues(t, state.values) : null });
+      values: state.clip ? hostValues(t, state.values) : null, inPlace });
+    const one = inPlace && r.created[0];
+    if (one) {
+      toast(one.inPlace ? 'Đã cập nhật clip với ảnh mới'
+        : one.kept ? `Clip ${one.kept}, thay tại chỗ sẽ mất phần đó. Đã tạo clip mới ở V${one.track}, clip cũ giữ nguyên.`
+          : `Đã cập nhật clip. Sát bên có clip khác nên clip chuyển lên V${one.track}.`, one.kept ? 'error' : 'success');
+      if (r.notes.length) setTimeout(() => toast(r.notes.join(' · '), 'error'), 3500);
+      state.busy = false;
+      await refreshSeq();
+      if (one.kept) render(); else await readClip(true);
+      render();
+      return;
+    }
     const where = [...new Set(r.created.map((c) => `V${c.track}`))].join(', ');
     toast(r.created.length ? `Đã tạo ${r.created.length} clip mới bằng "${t.name}" ở ${where}. Clip cũ vẫn giữ nguyên.` : 'Không tạo được clip nào.',
       r.created.length ? 'success' : 'error');
