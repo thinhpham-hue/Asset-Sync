@@ -137,8 +137,10 @@ function drawPhoto(canvas, spec, p) {
   if (!p?.img) return;
   const iw = p.img.naturalWidth, ih = p.img.naturalHeight;
   const s = Math.max(W / iw, H / ih) * p.zoom;
-  // Không cho kéo hở mép (ảnh lớn hơn khung) hoặc ra ngoài khung (ảnh nhỏ hơn khung).
-  const mx = Math.abs(iw * s - W) / 2 / W, my = Math.abs(ih * s - H) / 2 / H;
+  // Khung PNG: đặt ảnh tự do, chỉ giữ lại ít nhất 10% khung còn ảnh. Khung JPG không có nền trong suốt → không cho hở mép.
+  const jpg = /\.jpe?g$/i.test(spec.entry);
+  const mx = jpg ? Math.abs(iw * s - W) / 2 / W : (iw * s + W) / 2 / W - 0.1;
+  const my = jpg ? Math.abs(ih * s - H) / 2 / H : (ih * s + H) / 2 / H - 0.1;
   p.x = Math.max(-mx, Math.min(mx, p.x)); p.y = Math.max(-my, Math.min(my, p.y));
   g.imageSmoothingQuality = 'high';
   g.drawImage(p.img, W / 2 + p.x * W - iw * s / 2, H / 2 + p.y * H - ih * s / 2, iw * s, ih * s);
@@ -209,15 +211,25 @@ function photoInputs(t) {
     const p = state.photos[spec.label];
     const canvas = h('canvas', { class: 'photo-canvas' + (p ? '' : ' empty'), title: p ? 'Kéo để canh ảnh, lăn chuột để phóng' : 'Bấm để chọn ảnh' });
     drawPhoto(canvas, spec, p);
-    let slider = null;
+    let slider = null, position = null;
     if (p) {
       const k = [spec.width / p.img.naturalWidth, spec.height / p.img.naturalHeight];
       const min = Math.min(...k) / Math.max(...k);
       const wasDirty = photosDirty(t);
-      const changed = () => { p.dirty = true; drawPhoto(canvas, spec, p); };
+      const px = { x: spec.width, y: spec.height }, inputs = {};
+      // Ô đang gõ thì không ghi đè số người dùng đang nhập.
+      const showPos = (typing) => Object.keys(inputs).forEach((a) => { if (a !== typing) inputs[a].value = Math.round(p[a] * px[a]); });
+      const changed = (typing) => { p.dirty = true; drawPhoto(canvas, spec, p); showPos(typing); };
       const settle = () => { if (!wasDirty && p.dirty) render(); };   // nút Cập nhật đổi sang "với ảnh mới"
       slider = h('input', { type: 'range', min, max: 4, step: 0.01, value: p.zoom, title: 'Phóng ảnh',
         onInput: (e) => { p.zoom = +e.target.value; changed(); }, onChange: settle });
+      const posInput = (a) => (inputs[a] = h('input', { type: 'number', step: 10, value: Math.round(p[a] * px[a]),
+        title: a === 'x' ? 'Số dương: sang phải, số âm: sang trái (pixel)' : 'Số dương: xuống dưới, số âm: lên trên (pixel)',
+        onInput: (e) => { const n = parseFloat(e.target.value); if (Number.isFinite(n)) { p[a] = n / px[a]; changed(a); } },
+        onChange: (e) => { e.target.value = Math.round(p[a] * px[a]); settle(); } }));
+      position = h('div', { class: 'photo-pos' }, h('span', { class: 'muted small' }, 'Vị trí'),
+        h('label', {}, 'X', posInput('x')), h('label', {}, 'Y', posInput('y')),
+        h('button', { title: 'Đưa ảnh về giữa khung', onClick: () => { p.x = 0; p.y = 0; changed(); settle(); } }, 'Về giữa'));
       canvas.addEventListener('pointerdown', (e) => {
         canvas.setPointerCapture(e.pointerId);
         let lx = e.clientX, ly = e.clientY;
@@ -244,9 +256,9 @@ function photoInputs(t) {
       h('div', { class: 'photo-row' }, canvas,
         h('div', { class: 'photo-side' },
           h('button', { onClick: () => choosePhoto(spec.label) }, p ? 'Đổi ảnh…' : 'Chọn ảnh…'),
-          slider,
+          slider, position,
           p ? h('div', { class: 'muted small ellipsis', title: p.path }, LT.path.basename(p.path)) : null,
-          h('div', { class: 'muted small' }, p ? 'Kéo ảnh để canh mặt vào khung.' : keep ? 'Clip đang giữ ảnh hiện tại. Chọn ảnh nếu muốn đổi.' : 'Dùng file PNG hoặc JPG.'))));
+          h('div', { class: 'muted small' }, p ? 'Kéo ảnh hoặc nhập X, Y để đổi vị trí.' : keep ? 'Clip đang giữ ảnh hiện tại. Chọn ảnh nếu muốn đổi.' : 'Dùng file PNG hoặc JPG.'))));
   });
 }
 
@@ -421,8 +433,7 @@ function viewDetail(t) {
   if (!c) actions = [insertBtn(true)];
   else if (same && !m.old && photosDirty(t)) {
     actions = [h('button', { class: 'primary block', disabled: state.busy || !state.seq?.open, onClick: () => upgradeSelected(t, true),
-      title: 'Thay ảnh và chữ ngay trên clip này, không thêm layer.' }, 'Cập nhật clip với ảnh mới'),
-    h('button', { class: 'block', style: 'margin-top:6px', disabled: state.busy, onClick: () => applyClip(t) }, 'Chỉ sửa chữ, giữ ảnh cũ'), insertBtn(false)];
+      title: 'Thay ảnh và chữ ngay trên clip này, không thêm layer.' }, 'Cập nhật clip với ảnh mới'), insertBtn(false)];
   } else if (same && !m.old) {
     actions = [h('button', { class: 'primary block', disabled: state.busy, onClick: () => applyClip(t) }, 'Cập nhật clip'), insertBtn(false)];
   } else {

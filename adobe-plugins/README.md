@@ -123,7 +123,7 @@ Với mỗi clip đang chọn, plugin tạo một clip mới ở track trống n
 - Ảnh mẫu là file PNG hoặc JPG, tên file không dấu, không trùng tên với file khác trong project. Ảnh tách nền thì dùng PNG.
 - Kích thước ảnh mẫu chính là khung cắt (vd 800×1000): ảnh editor chọn luôn được cắt về đúng kích thước này, nên không cần expression canh ảnh.
 
-**Premiere:** chọn template, bấm **Chọn ảnh**, kéo ảnh để canh mặt, dùng thanh trượt hoặc lăn chuột để phóng, rồi chèn.
+**Premiere:** chọn template, bấm **Chọn ảnh**, kéo ảnh hoặc nhập X, Y (pixel, 0 là giữa khung) để đổi vị trí, dùng thanh trượt hoặc lăn chuột để phóng, rồi chèn.
 - Đổi ảnh của clip đã chèn: chọn clip, đổi hoặc canh lại ảnh, bấm **Cập nhật clip với ảnh mới**. Clip được thay ngay tại chỗ.
   - Sát bên có clip khác, không đủ chỗ cho cả độ dài template: clip chuyển lên track trên.
   - Clip có effect thêm tay, keyframe Motion/Opacity, transition hoặc bị cắt phần đầu: tạo clip mới ở track trên và giữ clip cũ, để không mất phần đó.
