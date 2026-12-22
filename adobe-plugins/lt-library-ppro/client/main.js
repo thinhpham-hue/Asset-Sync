@@ -489,8 +489,31 @@ function viewDetail(t) {
     t.description && h('div', { class: 'muted small' }, t.description),
     h('div', { style: 'margin-top:10px' }, photoInputs(t), fieldInputs(t, state.values)),
     h('label', { class: 'field' }, h('span', {}, 'Track (khi chèn)'), trackSelect()),
-    t.fonts?.length && h('div', { class: 'muted small', style: 'margin-bottom:8px' }, 'Font cần có: ', t.fonts.join(', ')),
+    fontNotice(t),
     ...actions);
+}
+
+/** Báo font còn thiếu trên máy này và cho cài font kèm theo template. */
+function fontNotice(t) {
+  if (!t.fonts?.length) return null;
+  const box = h('div', { class: 'muted small', style: 'margin-bottom:8px' }, 'Font: ', t.fonts.join(', '));
+  LT.missingFonts(t).then((miss) => {
+    if (!miss.length) return;
+    const can = miss.filter((f) => f.file), cannot = miss.filter((f) => !f.file);
+    const btn = can.length ? h('button', { style: 'margin-top:6px', onClick: async () => {
+      btn.disabled = true; btn.textContent = 'Đang cài…';
+      try {
+        await LT.installFonts(can.map((f) => LT.path.join(t.dir, 'fonts', f.file)));
+        toast('Đã cài font. Lưu project rồi mở lại Premiere để chữ hiện đúng.', 'success');
+      } catch (e) { toast(e.message, 'error'); }
+      render();
+    } }, `Cài ${can.length} font còn thiếu`) : null;
+    box.className = 'notice warn';
+    box.replaceChildren(h('div', {}, 'Máy này thiếu font: ', miss.map((f) => f.ps).join(', '), '. Chữ sẽ hiện sai kiểu.'),
+      ...(cannot.length ? [h('div', { class: 'small', style: 'margin-top:4px' }, cannot.map((f) => f.ps + (f.adobe ? ' (bật trong Creative Cloud › Fonts)' : ' (hỏi team animation)')).join(', '))] : []),
+      ...(btn ? [btn] : []));
+  }).catch(() => {});
+  return box;
 }
 
 /** Ghi chữ trong khung vào clip đang chọn (cùng template). */

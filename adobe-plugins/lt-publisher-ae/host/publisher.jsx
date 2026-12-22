@@ -181,6 +181,20 @@ function lt_fontVariants(family) {
   return out;
 }
 
+/** File font trên máy theo tên PostScript. payload: { names } → [{ ps, path, adobe }] */
+function lt_fontFiles(p) {
+  var out = [];
+  for (var i = 0; i < p.names.length; i++) {
+    var o = { ps: p.names[i], path: '', adobe: false };
+    try {
+      var f = app.fonts.getFontsByPostScriptName(p.names[i])[0];
+      if (f && !f.isSubstitute) { o.adobe = !!f.isFromAdobeFonts; o.path = String(f.location || ''); }
+    } catch (e) {}
+    out.push(o);
+  }
+  return out;
+}
+
 var LT_RICH_MARK = '// LT Publisher: rich text';
 
 function lt_hasRichExpr(layer) {

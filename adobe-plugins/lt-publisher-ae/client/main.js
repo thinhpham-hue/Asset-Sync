@@ -220,6 +220,28 @@ function removePath(p) {
   else fs.unlinkSync(p);
 }
 
+/**
+ * Chép file font của template vào thư mục "fonts" bên cạnh nó. Font Adobe không được phép chép: chỉ ghi lại tên.
+ * Trả về { fonts: mọi font cần có, files: [{ ps, file, adobe }] }.
+ */
+async function packFonts(dir, s) {
+  const rich = selectedFields().filter((f) => f.richText).flatMap((f) => Object.values(f.fonts || {}));
+  const names = [...new Set([...s.fonts, ...rich])].filter(Boolean);
+  const found = await callHost('lt_fontFiles', { names });
+  const out = path.join(dir, 'fonts');
+  removePath(out);
+  const files = found.map((f) => {
+    let file = '';
+    if (!f.adobe && /\.(ttf|otf|ttc)$/i.test(f.path) && fs.existsSync(f.path)) {
+      fs.mkdirSync(out, { recursive: true });
+      file = path.basename(f.path);
+      fs.copyFileSync(f.path, path.join(out, file));
+    }
+    return { ps: f.ps, file, adobe: f.adobe || undefined };
+  });
+  return { fonts: names, files };
+}
+
 function waitForFile(file, ms) {
   return new Promise((resolve) => {
     const t0 = Date.now();
@@ -299,7 +321,9 @@ async function publish() {
     // Đọc capsuleID của bản cũ trước khi ghi đè để lưu vào lịch sử.
     const prevCapsule = prev ? (prev.capsuleId || (fs.existsSync(mogrtPath) ? LT.mogrtCapsuleId(mogrtPath) : '')) : '';
     removePath(mogrtPath);
-    fs.copyFileSync(path.join(tmp, exported[0]), mogrtPath);
+    // Premiere nhận template qua tên bên trong MOGRT: hai bản trùng tên thì có thể hiện lại bản cũ → mỗi phiên bản một tên.
+    const version = (prev?.version || 0) + 1;
+    LT.mogrtWithPhotos(path.join(tmp, exported[0]), [], `${state.meta.name.trim()} · ${show} v${version}`.replace(/[\\/:*?"<>|]/g, '-'), mogrtPath, true);
     const capsuleId = LT.mogrtCapsuleId(mogrtPath);
     const capsuleHistory = [...new Set([...(prev?.capsuleHistory || []), prevCapsule].filter((c) => c && c !== capsuleId))];
 
@@ -312,16 +336,21 @@ async function publish() {
     } else thumbNote = ' (không tạo được thumbnail)';
     removePath(tmp);
     const s = state.scan;
+    setStatus('Đang chép font…');
+    const pack = await packFonts(dir, s).catch(() => ({ fonts: s.fonts, files: [] }));
+    const noFont = pack.files.filter((f) => !f.file);
+    const fontNote = noFont.length ? ` Font không kèm được, editor phải tự có: ${noFont.map((f) => f.ps + (f.adobe ? ' (Adobe Fonts)' : '')).join(', ')}.` : '';
     const meta = {
       id,
       name: state.meta.name.trim(),
       show,
       description: state.meta.description.trim(),
-      version: (prev?.version || 0) + 1,
+      version,
       createdAt: prev?.createdAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       width: s.width, height: s.height, fps: s.fps, duration: s.duration,
-      fonts: s.fonts,
+      fonts: pack.fonts,
+      fontFiles: pack.files,
       effects: s.effects,
       autoWidth: r.autoWidth,
       richVersion: 2,   // 2 = expression có chỉ số trên (^…^)
@@ -343,7 +372,7 @@ async function publish() {
     fs.writeFileSync(metaPath, JSON.stringify(meta, null, 2), 'utf8');
     store.set('lastShow', show);
     state.target = `${show}/${id}`;
-    state.status = `Đã đăng "${meta.name}" v${meta.version} lên thư viện.${thumbNote}`;
+    state.status = `Đã đăng "${meta.name}" v${meta.version} lên thư viện.${thumbNote}${fontNote}`;
     toast(state.status, 'success');
   } catch (e) {
     state.status = '';
@@ -551,7 +580,7 @@ function render() {
                 : h('span', { style: 'color:var(--ok)' }, `giãn theo #${b.key}`)))));
   }
 
-  if (s.fonts.length) nodes.push(h('div', { class: 'notice warn' }, 'Máy editor cần cài font: ', s.fonts.join(', '), '.'));
+  if (s.fonts.length) nodes.push(h('div', { class: 'notice warn' }, 'Font dùng trong comp: ', s.fonts.join(', '), '. Khi đăng, file font được chép kèm template (trừ Adobe Fonts). Chỉ kèm font mà giấy phép cho phép chia sẻ trong team.'));
 
   if (lastSetup) {
     const r = lastSetup;

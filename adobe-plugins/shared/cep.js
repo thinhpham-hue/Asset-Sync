@@ -36,6 +36,105 @@
     });
   }
 
+  /* ---------- Font ---------- */
+  /** Tên PostScript của (các) font trong một file .ttf/.otf/.ttc; chỉ đọc bảng name. */
+  async function fontNames(file) {
+    const B = require('buffer').Buffer, out = [];
+    let fh;
+    try {
+      fh = await fs.promises.open(file, 'r');
+      const read = async (pos, len) => { const b = B.alloc(len); const r = await fh.read(b, 0, len, pos); return b.subarray(0, r.bytesRead); };
+      const head = await read(0, 12);
+      const starts = [0];
+      if (head.toString('latin1', 0, 4) === 'ttcf') {
+        const n = Math.min(head.readUInt32BE(8), 64), t = await read(12, n * 4);
+        starts.length = 0;
+        for (let i = 0; i < n; i++) starts.push(t.readUInt32BE(i * 4));
+      }
+      for (const s of starts) {
+        const n = (await read(s + 4, 2)).readUInt16BE(0), dir = await read(s + 12, n * 16);
+        for (let i = 0; i < n; i++) {
+          if (dir.toString('latin1', i * 16, i * 16 + 4) !== 'name') continue;
+          const nm = await read(dir.readUInt32BE(i * 16 + 8), dir.readUInt32BE(i * 16 + 12));
+          const count = nm.readUInt16BE(2), base = nm.readUInt16BE(4);
+          for (let k = 0; k < count; k++) {
+            const r = 6 + k * 12;
+            if (nm.readUInt16BE(r + 6) !== 6) continue;
+            const raw = B.from(nm.subarray(base + nm.readUInt16BE(r + 10), base + nm.readUInt16BE(r + 10) + nm.readUInt16BE(r + 8)));
+            out.push(nm.readUInt16BE(r) === 1 ? raw.toString('latin1') : raw.swap16().toString('utf16le'));
+          }
+        }
+      }
+    } catch (e) { /* không phải font hoặc không đọc được */ }
+    if (fh) await fh.close().catch(() => {});
+    return out;
+  }
+
+  /** Font đang có trên máy: { names: Set tên PostScript, files: Set tên file }. Nhớ lại tới khi refresh = true. */
+  let fontScan = null;
+  function installedFonts(refresh) {
+    if (!fontScan || refresh) {
+      fontScan = (async () => {
+        const env = process.env, names = new Set(), files = new Set();
+        const dirs = [path.join(env.WINDIR || 'C:/Windows', 'Fonts'), path.join(env.LOCALAPPDATA || '', 'Microsoft/Windows/Fonts')];
+        // Adobe Fonts đã kích hoạt nằm ở đây, tên file không có đuôi.
+        for (const s of ['r', 't', 'u', 'w']) dirs.push(path.join(env.APPDATA || '', 'Adobe/CoreSync/plugins/livetype', s));
+        for (const d of dirs) {
+          const list = (await fs.promises.readdir(d).catch(() => [])).filter((f) => /\.(ttf|otf|ttc)$/i.test(f) || !/\.[a-z]{2,4}$/i.test(f));
+          for (let i = 0; i < list.length; i += 32) {
+            await Promise.all(list.slice(i, i + 32).map(async (f) => {
+              files.add(f.toLowerCase());
+              (await fontNames(path.join(d, f))).forEach((n) => names.add(n.toLowerCase()));
+            }));
+          }
+        }
+        return { names, files };
+      })();
+    }
+    return fontScan;
+  }
+
+  /** Font template cần mà máy này chưa có: [{ ps, file, adobe }]; file rỗng = template không kèm font đó. */
+  async function missingFonts(t, refresh) {
+    const have = await installedFonts(refresh);
+    const pack = t.fontFiles || [];
+    return [...new Set(t.fonts || [])].map((ps) => pack.find((f) => f.ps === ps) || { ps, file: '' })
+      // Font biến thiên (variable) không ghi đủ tên từng kiểu → so thêm theo tên file.
+      .filter((f) => !have.names.has(f.ps.toLowerCase()) && !(f.file && have.files.has(f.file.toLowerCase())));
+  }
+
+  /** Cài các file font cho người dùng Windows hiện tại (không cần quyền admin). */
+  function installFonts(files) {
+    const src = fs.mkdtempSync(path.join(require('os').tmpdir(), 'lt-font-'));
+    files.forEach((f) => fs.copyFileSync(f, path.join(src, path.basename(f))));
+    const script = path.join(src, 'install.ps1');
+    fs.writeFileSync(script, '\ufeff' + FONT_PS1);
+    return new Promise((ok, fail) => {
+      require('child_process').execFile('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', script, src],
+        { windowsHide: true, timeout: 60000 }, (e, so, se) => {
+          fs.readdirSync(src).forEach((f) => { try { fs.unlinkSync(path.join(src, f)); } catch (x) { /* bỏ qua */ } });
+          try { fs.rmdirSync(src); } catch (x) { /* bỏ qua */ }
+          fontScan = null;
+          if (e) fail(new Error('Không cài được font: ' + String(se || e.message).trim().split('\n')[0])); else ok();
+        });
+    });
+  }
+  const FONT_PS1 = `param([string]$Src, [string]$Dst = (Join-Path $env:LOCALAPPDATA 'Microsoft\\Windows\\Fonts'), [string]$Key = 'HKCU:\\Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts')
+$ErrorActionPreference = 'Stop'
+Add-Type -Namespace LT -Name Gdi -MemberDefinition '[DllImport("gdi32.dll", CharSet = CharSet.Unicode)] public static extern int AddFontResourceW(string f); [DllImport("user32.dll")] public static extern IntPtr SendMessageTimeout(IntPtr h, uint m, IntPtr w, IntPtr l, uint f, uint t, out IntPtr r);'
+New-Item -ItemType Directory -Force $Dst | Out-Null
+if (-not (Test-Path $Key)) { New-Item -Path $Key -Force | Out-Null }
+Get-ChildItem -LiteralPath $Src -File | Where-Object { $_.Extension -match '^\\.(ttf|otf|ttc)$' } | ForEach-Object {
+  $to = Join-Path $Dst $_.Name
+  if (-not (Test-Path -LiteralPath $to)) { Copy-Item -LiteralPath $_.FullName $to }
+  $kind = if ($_.Extension -eq '.otf') { 'OpenType' } else { 'TrueType' }
+  New-ItemProperty -Path $Key -Name "$($_.BaseName) ($kind)" -Value $to -PropertyType String -Force | Out-Null
+  [void][LT.Gdi]::AddFontResourceW($to)
+}
+$r = [IntPtr]::Zero
+[void][LT.Gdi]::SendMessageTimeout([IntPtr]0xffff, 0x1D, [IntPtr]::Zero, [IntPtr]::Zero, 2, 1000, [ref]$r)
+`;
+
   function pickImage(title) {
     const r = window.cep.fs.showOpenDialogEx(false, false, title, '', ['png', 'jpg', 'jpeg', 'webp', 'bmp'], 'Ảnh');
     const f = r.err === 0 && r.data.length ? r.data[0] : null;
@@ -265,7 +364,7 @@
    * Tạo MOGRT mới với ảnh khác. photos: [{ entry, data }].
    * name PHẢI khác nhau giữa các bản: trùng tên thì Premiere lấy lại ảnh cũ trong bộ nhớ đệm dù file đã đúng.
    */
-  function mogrtWithPhotos(srcFile, photos, name, outFile) {
+  function mogrtWithPhotos(srcFile, photos, name, outFile, keepId = false) {
     const B = require('buffer').Buffer;
     const outer = zipEntries(fs.readFileSync(srcFile)).map((en) => {
       if (en.name === 'project.aegraphic') {
@@ -280,7 +379,7 @@
       }
       if (en.name === 'definition.json') {
         const def = JSON.parse(zipData(en).toString('utf8').replace(/^\uFEFF/, ''));
-        def.capsuleID = require('crypto').randomUUID();
+        if (!keepId) def.capsuleID = require('crypto').randomUUID();
         def.capsuleName = name;
         (def.capsuleNameLocalized?.strDB || []).forEach((s) => { s.str = name; });
         return withData(en, B.from(JSON.stringify(def), 'utf8'));
@@ -364,5 +463,5 @@
     });
   }
 
-  window.LT = { mogrtPhoto, mogrtFootage, mogrtWithPhotos, pickImage, findMovedLib, watchLibrary, mogrtCapsuleId, readZipEntry, confirm: confirmBox, listShows, filterTemplates, showLabel, fileUrl, reveal, NO_SHOW, fs, path, initHost, callHost, pickFolder, listTemplates, slug, store, h, toast };
+  window.LT = { fontNames, installedFonts, missingFonts, installFonts, FONT_PS1, mogrtPhoto, mogrtFootage, mogrtWithPhotos, pickImage, findMovedLib, watchLibrary, mogrtCapsuleId, readZipEntry, confirm: confirmBox, listShows, filterTemplates, showLabel, fileUrl, reveal, NO_SHOW, fs, path, initHost, callHost, pickFolder, listTemplates, slug, store, h, toast };
 })();
