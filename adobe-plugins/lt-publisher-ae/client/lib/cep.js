@@ -36,6 +36,12 @@
     });
   }
 
+  function pickImage(title) {
+    const r = window.cep.fs.showOpenDialogEx(false, false, title, '', ['png', 'jpg', 'jpeg', 'webp', 'bmp'], 'Ảnh');
+    const f = r.err === 0 && r.data.length ? r.data[0] : null;
+    return f && f.startsWith('file:') ? decodeURI(f).replace(/^file:\/\/\/(?=[A-Za-z]:)/, '') : f;
+  }
+
   function pickFolder(title) {
     const r = window.cep.fs.showOpenDialogEx(false, true, title || 'Chọn thư mục', '');
     return r && r.data && r.data.length ? r.data[0] : null;
@@ -179,6 +185,105 @@
     } catch (e) { return ''; }
   }
 
+  /* ---------- Đọc/ghi zip và thay ảnh trong MOGRT ---------- */
+  /** Mọi file trong zip, giữ nguyên dữ liệu đã nén. */
+  function zipEntries(buf) {
+    let e = buf.length - 22;
+    while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
+    if (e < 0) throw new Error('File không phải zip.');
+    const out = [];
+    let p = buf.readUInt32LE(e + 16);
+    for (let n = buf.readUInt16LE(e + 10); n > 0; n--) {
+      if (buf.readUInt32LE(p) !== 0x02014b50) throw new Error('File zip bị hỏng.');
+      const nl = buf.readUInt16LE(p + 28), local = buf.readUInt32LE(p + 42), size = buf.readUInt32LE(p + 20);
+      const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+      const nameBuf = buf.subarray(p + 46, p + 46 + nl);
+      out.push({ nameBuf, name: nameBuf.toString('utf8'), flags: buf.readUInt16LE(p + 8), method: buf.readUInt16LE(p + 10),
+        time: buf.readUInt32LE(p + 12), crc: buf.readUInt32LE(p + 16), usize: buf.readUInt32LE(p + 24), raw: buf.subarray(start, start + size) });
+      p += 46 + nl + buf.readUInt16LE(p + 30) + buf.readUInt16LE(p + 32);
+    }
+    return out;
+  }
+
+  const zipData = (en) => (en.method === 0 ? en.raw : require('zlib').inflateRawSync(en.raw));
+
+  let crcTable = null;
+  function crc32(buf) {
+    if (!crcTable) crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+    let c = 0xffffffff;
+    for (let i = 0; i < buf.length; i++) c = crcTable[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  }
+
+  const withData = (en, data) => ({ ...en, method: 8, crc: crc32(data), usize: data.length, raw: require('zlib').deflateRawSync(data) });
+
+  function writeZip(entries) {
+    const B = require('buffer').Buffer;
+    const parts = [], central = [];
+    let pos = 0;
+    for (const en of entries) {
+      const flags = en.flags & ~8;   // kích thước ghi thẳng ở header, không dùng data descriptor
+      const lh = B.alloc(30);
+      lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4); lh.writeUInt16LE(flags, 6); lh.writeUInt16LE(en.method, 8);
+      lh.writeUInt32LE(en.time, 10); lh.writeUInt32LE(en.crc, 14); lh.writeUInt32LE(en.raw.length, 18); lh.writeUInt32LE(en.usize, 22);
+      lh.writeUInt16LE(en.nameBuf.length, 26);
+      const ch = B.alloc(46);
+      ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6);
+      lh.copy(ch, 8, 6, 28);
+      ch.writeUInt32LE(pos, 42);
+      parts.push(lh, en.nameBuf, en.raw);
+      central.push(ch, en.nameBuf);
+      pos += 30 + en.nameBuf.length + en.raw.length;
+    }
+    const cd = B.concat(central), end = B.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10);
+    end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(pos, 16);
+    return B.concat([...parts, cd, end]);
+  }
+
+  const inAegraphic = (mogrtBuf) => {
+    const en = zipEntries(mogrtBuf).find((x) => x.name === 'project.aegraphic');
+    if (!en) throw new Error('MOGRT này không phải làm từ After Effects.');
+    return zipEntries(zipData(en));
+  };
+
+  /** Đường dẫn (trong project.aegraphic) của file ảnh có tên fileName; '' nếu không có hoặc trùng tên. */
+  function mogrtFootage(file, fileName) {
+    const want = fileName.normalize('NFC').toLowerCase();
+    const hits = inAegraphic(fs.readFileSync(file)).filter((x) => x.name.split('/').pop().normalize('NFC').toLowerCase() === want);
+    return hits.length === 1 ? hits[0].name : '';
+  }
+
+  /**
+   * Tạo MOGRT mới với ảnh khác. photos: [{ entry, data }].
+   * name PHẢI khác nhau giữa các bản: trùng tên thì Premiere lấy lại ảnh cũ trong bộ nhớ đệm dù file đã đúng.
+   */
+  function mogrtWithPhotos(srcFile, photos, name, outFile) {
+    const B = require('buffer').Buffer;
+    const outer = zipEntries(fs.readFileSync(srcFile)).map((en) => {
+      if (en.name === 'project.aegraphic') {
+        const left = new Map(photos.map((p) => [p.entry, p.data]));
+        const inner = zipEntries(zipData(en)).map((x) => {
+          if (!left.has(x.name)) return x;
+          const d = left.get(x.name); left.delete(x.name);
+          return withData(x, d);
+        });
+        if (left.size) throw new Error('Không tìm thấy ảnh gốc trong template. Nhờ team animation đăng lại từ AE.');
+        return withData(en, writeZip(inner));
+      }
+      if (en.name === 'definition.json') {
+        const def = JSON.parse(zipData(en).toString('utf8').replace(/^\uFEFF/, ''));
+        def.capsuleID = require('crypto').randomUUID();
+        def.capsuleName = name;
+        (def.capsuleNameLocalized?.strDB || []).forEach((s) => { s.str = name; });
+        return withData(en, B.from(JSON.stringify(def), 'utf8'));
+      }
+      return en;
+    });
+    fs.writeFileSync(outFile, writeZip(outer));
+    return outFile;
+  }
+
   /** Danh sách show = thư mục con của thư viện không phải là template. */
   function listShows(libDir) {
     if (!libDir || !fs.existsSync(libDir)) return [];
@@ -252,5 +357,5 @@
     });
   }
 
-  window.LT = { findMovedLib, watchLibrary, mogrtCapsuleId, readZipEntry, confirm: confirmBox, listShows, filterTemplates, showLabel, fileUrl, reveal, NO_SHOW, fs, path, initHost, callHost, pickFolder, listTemplates, slug, store, h, toast };
+  window.LT = { mogrtFootage, mogrtWithPhotos, pickImage, findMovedLib, watchLibrary, mogrtCapsuleId, readZipEntry, confirm: confirmBox, listShows, filterTemplates, showLabel, fileUrl, reveal, NO_SHOW, fs, path, initHost, callHost, pickFolder, listTemplates, slug, store, h, toast };
 })();

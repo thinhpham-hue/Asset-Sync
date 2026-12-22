@@ -117,6 +117,19 @@ Với mỗi clip đang chọn, plugin tạo một clip mới ở track trống n
 - Khi đã xoá các clip cũ, project item của chúng còn trong Project panel. Dọn bằng **Edit › Remove Unused**.
 - MOGRT làm từ AE được Premiere render bằng engine AE, nên nặng khi phát lại nếu timeline có nhiều lower third có Glow. Đây là đặc điểm của MOGRT, không phải do plugin. Clip cũ để chồng bên dưới vẫn được render, nên tắt (Enable) hoặc xoá khi đã dùng bản mới. Render preview (Enter) để xem mượt.
 
+## Template có ảnh (intro KOL…) — đang thử, nhánh `feature/intro-photo`
+
+**After Effects:** đặt tên layer ảnh là `#photo` (hoặc `#image`, `#logo`; nhiều ảnh thì `#photo-1`, `#photo-2`). Layer có thể nằm trong precomp.
+- Ảnh mẫu là file PNG hoặc JPG, tên file không dấu, không trùng tên với file khác trong project. Ảnh tách nền thì dùng PNG.
+- Kích thước ảnh mẫu chính là khung cắt (vd 800×1000): ảnh editor chọn luôn được cắt về đúng kích thước này, nên không cần expression canh ảnh.
+
+**Premiere:** chọn template, bấm **Chọn ảnh**, kéo ảnh để canh mặt, dùng thanh trượt hoặc lăn chuột để phóng, rồi chèn.
+- Đổi ảnh của clip đã chèn: chọn clip, đổi hoặc canh lại ảnh, bấm **Cập nhật clip với ảnh mới**. Clip mới nằm ở track trên, clip cũ giữ nguyên.
+- Tab Hàng loạt chưa hỗ trợ template có ảnh.
+
+Cách hoạt động: Premiere không cho script đổi ảnh trên clip, nên panel tạo một MOGRT riêng chứa ảnh đã cắt. Mỗi bản có `capsuleName` riêng
+(`<tên> v<bản> p-<mã>`); trùng tên thì Premiere hiện lại ảnh cũ trong bộ nhớ đệm. **Đừng đổi tên** mục này trong Project panel, vì panel nhận ra clip qua tên đó.
+
 ## In đậm / nghiêng / chỉ số trên từng chữ
 
 MOGRT bình thường chỉ cho định dạng cả dòng. Plugin xử lý việc định dạng từng chữ bằng expression **per-character styling** (cần AE/Premiere 2025 trở lên).

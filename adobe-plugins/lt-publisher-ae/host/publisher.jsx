@@ -95,6 +95,25 @@ function lt_layerByName(comp, name) {
 }
 
 /** Quét comp đang mở: text layer, thanh nền #bg-*, effect, font, controller Essential Graphics. */
+/** Layer ảnh thay được: tên bắt đầu bằng #photo, #image hoặc #logo (kể cả nằm trong precomp). */
+function lt_findPhotos(comp, depth, out) {
+  for (var i = 1; i <= comp.numLayers; i++) {
+    var L = comp.layer(i), src = null;
+    try { src = L.source; } catch (e) {}
+    if (/^#(photo|image|logo)/i.test(L.name) && !(L instanceof TextLayer)) {
+      var o = { index: depth === 0 ? i : 0, name: L.name, key: L.name.replace(/^#\s*/, ''), nested: depth > 0, file: '', width: 0, height: 0, problem: '' };
+      if (!(src instanceof FootageItem) || !(src.mainSource instanceof FileSource)) o.problem = 'layer này phải là file ảnh, không phải precomp, solid hay shape';
+      else if (src.footageMissing) o.problem = 'file ảnh đang bị thiếu (missing footage)';
+      else {
+        o.file = decodeURI(src.mainSource.file.name); o.width = src.width; o.height = src.height;
+        if (!src.mainSource.isStill || !/\.(png|jpe?g)$/i.test(o.file)) o.problem = 'ảnh mẫu phải là file PNG hoặc JPG';
+      }
+      out.push(o);
+    } else if (src instanceof CompItem && depth < 6) lt_findPhotos(src, depth + 1, out);
+  }
+  return out;
+}
+
 function lt_scan() {
   var comp = lt_activeComp();
   var ref = lt_refTime(comp);
@@ -142,7 +161,7 @@ function lt_scan() {
   return {
     name: comp.name, egName: egName, width: comp.width, height: comp.height,
     fps: comp.frameRate, duration: comp.duration, refTime: ref,
-    textLayers: textLayers, bgLayers: bgLayers, effects: effects, fonts: fonts, controllers: controllers
+    textLayers: textLayers, photoLayers: lt_findPhotos(comp, 0, []), bgLayers: bgLayers, effects: effects, fonts: fonts, controllers: controllers
   };
 }
 
@@ -298,10 +317,22 @@ function lt_setup(p) {
       prop.addToMotionGraphicsTemplateAs(comp, f.label);
       added.push(f.label);
     }
+    // Layer ảnh: đưa vào Essential Graphics để editor vẫn thay tay được. Không bắt buộc: LT Library tự đóng gói ảnh.
+    var photos = p.photos || [];
+    for (var ph = 0; ph < photos.length; ph++) {
+      if (lt_indexOf(controllers, photos[ph].label) >= 0) { existed.push(photos[ph].label); continue; }
+      if (!photos[ph].layerIndex) continue;   // nằm trong precomp
+      try {
+        var PL = comp.layer(photos[ph].layerIndex);
+        if (PL.canAddToMotionGraphicsTemplate(comp) && PL.addToMotionGraphicsTemplateAs(comp, photos[ph].label)) added.push(photos[ph].label);
+      } catch (eP) {}
+    }
+    controllers = lt_controllers(comp);
     // Còn đúng 1 trường chưa khớp và 1 control không thuộc trường nào → chắc chắn là của nhau.
     if (unmatched.length) {
       var allLabels = [];
       for (var q2 = 0; q2 < p.fields.length; q2++) allLabels.push(p.fields[q2].label);
+      for (var q3 = 0; q3 < photos.length; q3++) allLabels.push(photos[q3].label);
       var orphans = [];
       for (var c2 = 0; c2 < controllers.length; c2++) if (lt_indexOf(allLabels, controllers[c2]) < 0) orphans.push(controllers[c2]);
       if (unmatched.length === 1 && orphans.length === 1 && lt_renameController(comp, orphans, unmatched[0].label, [])) {

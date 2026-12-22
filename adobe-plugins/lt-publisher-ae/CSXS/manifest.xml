@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<ExtensionManifest Version="7.0" ExtensionBundleId="com.ltstudio.publisher" ExtensionBundleVersion="1.0.0" ExtensionBundleName="LT Publisher">
+<ExtensionManifest Version="7.0" ExtensionBundleId="com.ltstudio.publisher" ExtensionBundleVersion="1.1.0" ExtensionBundleName="LT Publisher">
   <ExtensionList>
-    <Extension Id="com.ltstudio.publisher.panel" Version="1.0.0" />
+    <Extension Id="com.ltstudio.publisher.panel" Version="1.1.0" />
   </ExtensionList>
   <ExecutionEnvironment>
     <HostList>

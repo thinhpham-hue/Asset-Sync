@@ -16,6 +16,7 @@ const state = {
   collapsed: store.get('collapsed', {}),   // show → true nếu đang thu gọn
   selectedId: null,
   values: {},          // giá trị đang nhập cho template đang chọn
+  photos: {},          // nhãn → { path, img, zoom, x, y, dirty } ảnh đang canh cho template có ảnh
   track: 'auto',
   seq: null,
   busy: false,
@@ -123,16 +124,149 @@ function hostValues(tpl, values) {
   return Object.fromEntries(tpl.fields.map((f) => [f.control || f.label, toHost(values[f.label])]));
 }
 
+/* ---------- Ảnh trong template (intro…) ---------- */
+/** Tên riêng cho mỗi bản có ảnh: "<tên template> v<bản> p-<mã>". Trùng tên thì Premiere hiện lại ảnh cũ. */
+const safeName = (s) => nfc(s).replace(/[\\/:*?"<>|]/g, '-');
+const PHOTO_NAME = /^(.*) v(\d+) p-([0-9a-f]{8})$/;
+
+/** Vẽ ảnh vào canvas đúng khung template. x, y: độ lệch tâm theo tỉ lệ khung; zoom 1 = vừa phủ kín khung. */
+function drawPhoto(canvas, spec, p) {
+  const W = canvas.width = spec.width, H = canvas.height = spec.height;
+  const g = canvas.getContext('2d');
+  if (/\.jpe?g$/i.test(spec.entry)) { g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); }
+  if (!p?.img) return;
+  const iw = p.img.naturalWidth, ih = p.img.naturalHeight;
+  const s = Math.max(W / iw, H / ih) * p.zoom;
+  // Không cho kéo hở mép (ảnh lớn hơn khung) hoặc ra ngoài khung (ảnh nhỏ hơn khung).
+  const mx = Math.abs(iw * s - W) / 2 / W, my = Math.abs(ih * s - H) / 2 / H;
+  p.x = Math.max(-mx, Math.min(mx, p.x)); p.y = Math.max(-my, Math.min(my, p.y));
+  g.imageSmoothingQuality = 'high';
+  g.drawImage(p.img, W / 2 + p.x * W - iw * s / 2, H / 2 + p.y * H - ih * s / 2, iw * s, ih * s);
+}
+
+/** Đọc ảnh từ đĩa (qua Blob để canvas xuất được). */
+async function loadImage(file) {
+  const url = URL.createObjectURL(new Blob([LT.fs.readFileSync(file)]));
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } catch (e) { throw new Error('Không mở được ảnh này. Hãy dùng file PNG hoặc JPG.'); }
+  finally { setTimeout(() => URL.revokeObjectURL(url), 10000); }
+}
+
+async function choosePhoto(label) {
+  const file = LT.pickImage('Chọn ảnh');
+  if (!file) return;
+  try {
+    state.photos[label] = { path: file, img: await loadImage(file), zoom: 1, x: 0, y: 0, dirty: true };
+    render();
+  } catch (e) { toast(e.message, 'error'); }
+}
+
+/** Clip có ảnh do panel này tạo: mở lại ảnh và cách canh đã lưu (nếu file ảnh còn trên máy). */
+async function restorePhotos(clip) {
+  const tag = PHOTO_NAME.exec(clip?.mogrtName || '')?.[3];
+  const saved = tag && store.get('photos', {})[tag];
+  const out = {};
+  for (const [label, p] of Object.entries(saved || {})) {
+    try { out[label] = { ...p, img: await loadImage(p.path), dirty: false }; } catch (e) { /* ảnh đã bị chuyển đi */ }
+  }
+  return out;
+}
+
+const photosDirty = (t) => (t.photos || []).some((s) => state.photos[s.label]?.dirty);
+const photosMissing = (t) => (t.photos || []).filter((s) => !state.photos[s.label]?.img).map((s) => s.label);
+
+/** Đường dẫn MOGRT để chèn: template có ảnh thì đóng gói một bản riêng chứa ảnh đã canh. */
+async function mogrtFor(t) {
+  if (!t.photos?.length) return t.mogrtPath;
+  const { fs, path } = LT;
+  const B = require('buffer').Buffer;
+  const photos = [];
+  for (const spec of t.photos) {
+    const c = document.createElement('canvas');
+    drawPhoto(c, spec, state.photos[spec.label]);
+    const blob = await new Promise((r) => c.toBlob(r, /\.jpe?g$/i.test(spec.entry) ? 'image/jpeg' : 'image/png', 0.95));
+    photos.push({ entry: spec.entry, data: B.from(await blob.arrayBuffer()) });
+  }
+  const dir = path.join(require('os').tmpdir(), 'lt-library-photo');
+  fs.mkdirSync(dir, { recursive: true });
+  // Premiere chép MOGRT vào thư mục project lúc chèn → file tạm cũ hơn 1 giờ không còn cần.
+  fs.readdirSync(dir).forEach((f) => { try { const q = path.join(dir, f); if (Date.now() - fs.statSync(q).mtimeMs > 3600e3) fs.unlinkSync(q); } catch (e) { /* đang dùng */ } });
+  const tag = require('crypto').randomBytes(4).toString('hex');
+  const file = LT.mogrtWithPhotos(t.mogrtPath, photos, `${safeName(t.name)} v${t.version} p-${tag}`, path.join(dir, tag + '.mogrt'));
+  const all = Object.entries(store.get('photos', {})).slice(-199);
+  all.push([tag, Object.fromEntries(t.photos.map((s) => { const p = state.photos[s.label]; return [s.label, { path: p.path, zoom: p.zoom, x: p.x, y: p.y }]; }))]);
+  store.set('photos', Object.fromEntries(all));
+  return file;
+}
+
+/** Ô chọn ảnh + canh ảnh: kéo để di chuyển, thanh trượt hoặc lăn chuột để phóng. */
+function photoInputs(t) {
+  return (t.photos || []).map((spec) => {
+    const p = state.photos[spec.label];
+    const canvas = h('canvas', { class: 'photo-canvas' + (p ? '' : ' empty'), title: p ? 'Kéo để canh ảnh, lăn chuột để phóng' : 'Bấm để chọn ảnh' });
+    drawPhoto(canvas, spec, p);
+    let slider = null;
+    if (p) {
+      const k = [spec.width / p.img.naturalWidth, spec.height / p.img.naturalHeight];
+      const min = Math.min(...k) / Math.max(...k);
+      const wasDirty = photosDirty(t);
+      const changed = () => { p.dirty = true; drawPhoto(canvas, spec, p); };
+      const settle = () => { if (!wasDirty && p.dirty) render(); };   // nút Cập nhật đổi sang "với ảnh mới"
+      slider = h('input', { type: 'range', min, max: 4, step: 0.01, value: p.zoom, title: 'Phóng ảnh',
+        onInput: (e) => { p.zoom = +e.target.value; changed(); }, onChange: settle });
+      canvas.addEventListener('pointerdown', (e) => {
+        canvas.setPointerCapture(e.pointerId);
+        let lx = e.clientX, ly = e.clientY;
+        const box = canvas.getBoundingClientRect();
+        // Khung hiển thị giữ tỉ lệ (object-fit: contain) → đổi pixel màn hình sang tỉ lệ khung.
+        const s = Math.min(box.width / spec.width, box.height / spec.height);
+        const move = (m) => {
+          p.x += (m.clientX - lx) / (spec.width * s); p.y += (m.clientY - ly) / (spec.height * s);
+          lx = m.clientX; ly = m.clientY; changed();
+        };
+        const up = () => { canvas.removeEventListener('pointermove', move); settle(); };
+        canvas.addEventListener('pointermove', move);
+        canvas.addEventListener('pointerup', up, { once: true });
+        canvas.addEventListener('pointercancel', up, { once: true });
+      });
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        p.zoom = Math.max(min, Math.min(4, p.zoom * (e.deltaY < 0 ? 1.06 : 1 / 1.06)));
+        slider.value = p.zoom; changed();
+      }, { passive: false });
+    } else canvas.addEventListener('click', () => choosePhoto(spec.label));
+    const keep = !p && state.clip && matchClip() && tkey(matchClip().t) === tkey(t);
+    return h('div', { class: 'field' }, h('span', {}, spec.label, h('span', { class: 'counter' }, `${spec.width}×${spec.height}`)),
+      h('div', { class: 'photo-row' }, canvas,
+        h('div', { class: 'photo-side' },
+          h('button', { onClick: () => choosePhoto(spec.label) }, p ? 'Đổi ảnh…' : 'Chọn ảnh…'),
+          slider,
+          p ? h('div', { class: 'muted small ellipsis', title: p.path }, LT.path.basename(p.path)) : null,
+          h('div', { class: 'muted small' }, p ? 'Kéo ảnh để canh mặt vào khung.' : keep ? 'Clip đang giữ ảnh hiện tại. Chọn ảnh nếu muốn đổi.' : 'Dùng file PNG hoặc JPG.'))));
+  });
+}
+
+function needPhotos(t) {
+  const miss = photosMissing(t);
+  if (miss.length) toast(`Chưa chọn ảnh: ${miss.join(', ')}`, 'error');
+  return miss.length > 0;
+}
+
 async function insert() {
   const t = current();
   if (!t) return;
   const over = overLimit(t, state.values);
   if (over) return toast(`"${over.label}" vượt quá ${over.maxChars} ký tự`, 'error');
+  if (needPhotos(t)) return;
   state.busy = true; render();
   try {
     const firstVal = nfc(state.values[t.fields[0]?.label] || '').split('\n')[0];
     const r = await callHost('lt_insert', {
-      mogrtPath: t.mogrtPath, values: hostValues(t, state.values), defaults: hostDefaults(t), duration: t.duration,
+      mogrtPath: await mogrtFor(t), values: hostValues(t, state.values), defaults: hostDefaults(t), duration: t.duration,
       track: state.track, clipName: firstVal ? `LT · ${firstVal}` : null,
     });
     store.set('values.' + tkey(t), state.values);
@@ -285,7 +419,11 @@ function viewDetail(t) {
   const many = c && c.count > 1 ? ` (${c.count} clip)` : '';
   let actions;
   if (!c) actions = [insertBtn(true)];
-  else if (same && !m.old) {
+  else if (same && !m.old && photosDirty(t)) {
+    actions = [h('button', { class: 'primary block', disabled: state.busy || !state.seq?.open, onClick: () => upgradeSelected(t),
+      title: 'Tạo clip mới với ảnh này ở track phía trên. Clip cũ giữ nguyên.' }, 'Cập nhật clip với ảnh mới'),
+    h('button', { class: 'block', style: 'margin-top:6px', disabled: state.busy, onClick: () => applyClip(t) }, 'Chỉ sửa chữ, giữ ảnh cũ'), insertBtn(false)];
+  } else if (same && !m.old) {
     actions = [h('button', { class: 'primary block', disabled: state.busy, onClick: () => applyClip(t) }, 'Cập nhật clip'), insertBtn(false)];
   } else {
     // Template khác, hoặc bản mới hơn của chính template clip đang dùng → tạo clip mới ở track trên, giữ clip cũ.
@@ -307,7 +445,7 @@ function viewDetail(t) {
       h('button', { class: 'icon', title: 'Thôi sửa clip này', onClick: closeClip }, '✕')) : null,
     h('div', { style: 'font-weight:600;font-size:13px' }, t.name + (t.show ? ` · ${LT.showLabel(t.show)}` : '') + ` · v${t.version}`),
     t.description && h('div', { class: 'muted small' }, t.description),
-    h('div', { style: 'margin-top:10px' }, fieldInputs(t, state.values)),
+    h('div', { style: 'margin-top:10px' }, photoInputs(t), fieldInputs(t, state.values)),
     h('label', { class: 'field' }, h('span', {}, 'Track (khi chèn)'), trackSelect()),
     t.fonts?.length && h('div', { class: 'muted small', style: 'margin-bottom:8px' }, 'Font cần có: ', t.fonts.join(', ')),
     ...actions);
@@ -326,6 +464,7 @@ async function applyClip(t) {
 
 function closeClip() {
   state.clip = null;
+  state.photos = {};
   const t = current();
   if (t) { const saved = store.get('values.' + tkey(t), null); state.values = Object.fromEntries(t.fields.map((f) => [f.label, saved?.[f.label] ?? f.defaultValue ?? ''])); }
   render();
@@ -335,9 +474,11 @@ function closeClip() {
 async function upgradeSelected(t) {
   const over = overLimit(t, state.values);
   if (over) return toast(`"${over.label}" vượt quá ${over.maxChars} ký tự`, 'error');
+  if (needPhotos(t)) return;
+  if (t.photos?.length && state.clip?.count > 1) return toast('Template có ảnh: chọn từng clip một để mỗi người đúng ảnh của mình.', 'error');
   state.busy = true; render();
   try {
-    const r = await callHost('lt_upgradeSelected', { mogrtPath: t.mogrtPath, duration: t.duration || 0,
+    const r = await callHost('lt_upgradeSelected', { mogrtPath: await mogrtFor(t), duration: t.duration || 0,
       values: state.clip ? hostValues(t, state.values) : null });
     const where = [...new Set(r.created.map((c) => `V${c.track}`))].join(', ');
     toast(r.created.length ? `Đã tạo ${r.created.length} clip mới bằng "${t.name}" ở ${where}. Clip cũ vẫn giữ nguyên.` : 'Không tạo được clip nào.',
@@ -355,7 +496,7 @@ function fmt(s) {
 }
 
 /* ---------- Clip đang chọn (nằm trong tab Thư viện) ---------- */
-const clipSig = (c) => (c ? [c.clipName, c.start, ...c.params.map((p) => p.label + '=' + p.text)].join('|') : '');
+const clipSig = (c) => (c ? [c.clipName, c.mogrtName, c.start, ...c.params.map((p) => p.label + '=' + p.text)].join('|') : '');
 
 /**
  * Đọc clip lower third đang chọn trên timeline. quiet = true khi tự đọc lúc bấm vào panel:
@@ -365,7 +506,9 @@ async function readClip(quiet = false) {
   let clip = null;
   try { clip = await callHost('lt_readSelected'); } catch (e) { if (!quiet) toast(e.message, 'error'); }
   if (quiet && clipSig(clip) === clipSig(state.clip)) return;
+  const photos = clip ? await restorePhotos(clip) : {};
   state.clip = clip;
+  if (clip) state.photos = photos;
   state.clipValues = clip ? Object.fromEntries(clip.params.map((p) => [p.label, p.text.replace(/\r/g, '\n')])) : {};
   const m = matchClip();
   if (m) {
@@ -387,6 +530,13 @@ function matchClip() {
   if (t) return { t, old: false };
   t = c.capsule && T.find((x) => (x.capsuleHistory || []).includes(c.capsule));
   if (t) return { t, old: true };
+  // Clip có ảnh mang mã riêng, nhận ra template và số bản qua tên MOGRT.
+  const ph = PHOTO_NAME.exec(nfc(c.mogrtName));
+  if (ph) {
+    const same = T.filter((x) => x.photos?.length && safeName(x.name) === ph[1]);
+    t = same.find((x) => tkey(x) === state.selectedId) || same[0];
+    if (t) return { t, old: +ph[2] < t.version };
+  }
   const byName = T.filter((x) => c.mogrtName && (c.mogrtName === x.name || c.mogrtName.startsWith(x.name)));
   const labels = c.params.map((p) => p.label);
   t = byName.find((x) => tkey(x) === state.selectedId) || byName[0]
@@ -481,6 +631,10 @@ function viewBatch() {
   const b = state.batch;
   const tpl = state.templates.find((t) => tkey(t) === b.templateId) || current() || state.templates[0];
   b.templateId = tkey(tpl);
+  if (tpl.photos?.length || !tpl.fields.length) {
+    return [libraryBox(tkey(tpl), (t) => { b.templateId = tkey(t); render(); }),
+      h('div', { class: 'notice info', style: 'margin-top:10px' }, `"${tpl.name}" ${tpl.photos?.length ? 'có ảnh, mỗi người một ảnh riêng' : 'không có trường chữ'}. Hãy chèn từng cái ở tab Thư viện.`)];
+  }
   const rows = parseBatch(tpl);
   const errors = rows.map((r, i) => {
     const o = overLimit(tpl, r);

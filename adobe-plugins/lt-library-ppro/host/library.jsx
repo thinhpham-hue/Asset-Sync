@@ -76,6 +76,8 @@ function lt_parseTextValue(v) {
     } catch (e) {}
     return null;
   }
+  // Trường ảnh trả về một mã GUID, không phải chữ.
+  if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v)) return null;
   return { json: null, text: v };
 }
 

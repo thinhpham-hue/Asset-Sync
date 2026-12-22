@@ -101,6 +101,11 @@ function selectedFields() {
     .map((l) => ({ layer: l, ...state.fields[l.index] }));
 }
 
+/** Layer ảnh thay được (#photo…): nhãn lấy theo tên layer. */
+function photoFields() {
+  return (state.scan.photoLayers || []).map((l) => ({ layer: l, label: l.key.charAt(0).toUpperCase() + l.key.slice(1) }));
+}
+
 function validate() {
   const errs = [];
   if (!state.libDir) errs.push('Chưa chọn thư mục thư viện.');
@@ -108,8 +113,10 @@ function validate() {
   if (!state.meta.show.trim()) errs.push('Chưa chọn show cho template.');
   if (/[\\/:*?"<>|]/.test(state.meta.show)) errs.push('Tên show không được chứa ký tự \\ / : * ? " < > |');
   const fields = selectedFields();
-  if (!fields.length) errs.push('Chưa chọn trường nào cho phép sửa.');
-  const labels = fields.map((f) => f.label.trim());
+  const photos = photoFields();
+  if (!fields.length && !photos.length) errs.push('Chưa chọn trường nào cho phép sửa.');
+  photos.filter((p) => p.layer.problem).forEach((p) => errs.push(`Layer ${p.layer.name}: ${p.layer.problem}.`));
+  const labels = [...fields, ...photos].map((f) => f.label.trim());
   if (labels.some((l) => !l)) errs.push('Có trường chưa đặt nhãn.');
   if (new Set(labels).size !== labels.length) errs.push('Nhãn các trường bị trùng nhau.');
   return errs;
@@ -125,6 +132,7 @@ async function setup() {
       aliases: [f.prevLabel, f.layer.name, (f.layer.text || '').split(/[\r\n\u0003]/)[0], f.layer.text].filter(Boolean),
       egControl: state.egMap[f.label.trim()] || '',
     })),
+    photos: photoFields().map((p) => ({ layerIndex: p.layer.index, label: p.label })),
     autoWidth: state.autoWidth,
   });
   return r;
@@ -159,6 +167,7 @@ function showSetupResult(r) { lastSetup = r; }
 function openEgMapper(labels, controllers) {
   const fields = selectedFields();
   const used = new Set(fields.map((f) => f.label.trim()).filter((lb) => controllers.includes(lb)));
+  photoFields().forEach((p) => used.add(p.label));
   const orphans = controllers.filter((c) => !used.has(c));
   // Ít control hơn số trường → không thể ghép 1-1, hướng dẫn làm lại thay vì cho chọn trùng.
   if (orphans.length < labels.length) { state.egNeed = { labels, orphans, stuck: true }; return; }
@@ -280,6 +289,12 @@ async function publish() {
     await callHost('lt_export', { exportDir: tmp.replace(/\\/g, '/') });
     const exported = fs.readdirSync(tmp).filter((f) => f.toLowerCase().endsWith('.mogrt'));
     if (!exported.length) throw new Error('Không tìm thấy file .mogrt sau khi AE xuất.');
+    // Tìm đúng file ảnh trong MOGRT để LT Library thay. Kiểm tra trước khi ghi đè bản đang có trong thư viện.
+    const photos = photoFields().map((p) => {
+      const entry = LT.mogrtFootage(path.join(tmp, exported[0]), p.layer.file);
+      if (!entry) throw new Error(`Không xác định được ảnh "${p.layer.file}" trong MOGRT. Đặt tên file ảnh không dấu và không trùng với file khác trong project, rồi đăng lại.`);
+      return { label: p.label, layerName: p.layer.name, entry, width: p.layer.width, height: p.layer.height };
+    });
     // capsuleID = tên thư mục Premiere giải nén MOGRT vào → Premiere biết clip nào là bản cũ để cập nhật.
     // Đọc capsuleID của bản cũ trước khi ghi đè để lưu vào lịch sử.
     const prevCapsule = prev ? (prev.capsuleId || (fs.existsSync(mogrtPath) ? LT.mogrtCapsuleId(mogrtPath) : '')) : '';
@@ -312,6 +327,7 @@ async function publish() {
       richVersion: 2,   // 2 = expression có chỉ số trên (^…^)
       capsuleId,
       capsuleHistory,
+      photos: photos.length ? photos : undefined,
       fields: selectedFields().map((f) => ({
         label: f.label.trim(),
         // Tên control thật trong MOGRT nếu AE không cho đổi tên cho khớp nhãn — Premiere tìm theo tên này.
@@ -508,6 +524,16 @@ function render() {
       'Mọi trường đều cho xuống dòng, ', h('b', {}, 'đậm'), ', ', h('i', {}, 'nghiêng'), ', chỉ số trên (x', h('sup', {}, '2'),
       '). Font đậm/nghiêng tự lấy cùng họ với font đang dùng; họ font không có kiểu đó thì dùng giả lập.'));
     nodes.push(fieldCard);
+  }
+
+  if (s.photoLayers?.length) {
+    nodes.push(h('h2', {}, 'Ảnh thay được'),
+      h('div', { class: 'card' },
+        photoFields().map((p) => h('div', { class: 'row small', style: 'padding:3px 0' },
+          h('code', {}, p.layer.name), h('span', { class: 'muted' }, '→'),
+          p.layer.problem ? h('span', { style: 'color:var(--warn)' }, p.layer.problem)
+            : h('span', { style: 'color:var(--ok)' }, `khung ${p.layer.width}×${p.layer.height} (${p.layer.file})`))),
+        h('div', { class: 'muted small', style: 'margin-top:4px' }, 'Ảnh editor chọn sẽ được cắt đúng kích thước ảnh mẫu này.')));
   }
 
   // Thanh nền tự giãn (chỉ hiện khi comp có #bg-…)
