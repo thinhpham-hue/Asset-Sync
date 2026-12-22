@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><title>LT Library (mock)</title>
+<link rel="stylesheet" href="../lt-library-ppro/client/lib/style.css">
+<style>body{max-width:420px;border-right:1px solid #444;min-height:100vh}</style>
+</head><body><div id="app"></div>
+<script>
+// Giả lập môi trường CEP để xem panel Premiere trong trình duyệt (chỉ dùng khi phát triển).
+window.require = (m) => m === 'path' ? { join: (...a) => a.join('\\') } : { existsSync: () => true, readdirSync: () => [], statSync: () => ({ isDirectory: () => true }) };
+</script>
+<script src="../lt-library-ppro/client/lib/cep.js"></script>
+<script>
+const F = (label, def, max) => ({ label, layerName: '#' + label, maxChars: max || 0, multiline: true, richText: true, defaultValue: def });
+LT.listTemplates = () => [
+  { id: 'hoya-miyosmart', name: 'Hoya MiYOSMART', show: 'AOC 2026', version: 10, richVersion: 2, duration: 6, mogrtPath: 'x', capsuleId: 'cap-aoc-10', capsuleHistory: ['cap-aoc-9'], fields: [F('Name', 'Dr. Lorem Ipsum', 40), F('Title', 'Co-Executive Officer')] },
+  { id: 'hoya-miyosmart', name: 'Hoya MiYOSMART', show: 'ESCRS 2026', version: 3, richVersion: 2, duration: 6, mogrtPath: 'y', capsuleId: 'cap-escrs-3', capsuleHistory: ['cap-escrs-2'], fields: [F('Name', 'Dr. Lorem Ipsum', 40), F('Title', 'Co-Executive Officer')] },
+  { id: 'ba-dong', name: 'Ba dòng', show: 'AOC 2026', version: 1, duration: 6, mogrtPath: 'z', capsuleId: 'cap-3', fields: [F('Name', 'Tên'), F('Title', 'Chức danh'), F('Company', 'Đơn vị')] },
+];
+const P = (n, t) => [{ label: 'Name', text: n }, { label: 'Title', text: t }];
+const mockClips = [
+  { nodeId: 'a', track: 1, name: 'LT · Robert', start: 12.4, end: 18.4, capsule: 'cap-aoc-10', file: 'Hoya MiYOSMART', params: P('Prof. Robert Casson', 'Head of Discipline') },
+  { nodeId: 'b', track: 1, name: 'LT · Matthew', start: 30, end: 36, capsule: 'cap-aoc-9', file: 'Hoya MiYOSMART', params: P('Matthew Campbell', 'Product Marketing Manager') },
+  { nodeId: 'c', track: 2, name: 'LT · An', start: 45.5, end: 51, capsule: 'cap-escrs-2', file: 'Hoya MiYOSMART', params: P('Nguyễn Văn An', 'Giám đốc') },
+  { nodeId: 'd', track: 1, name: 'LT · Old', start: 60, end: 66, capsule: '16fda6dd', file: 'Hoya MiYOSMART', params: P('Dr. Ken Nishai', 'CEO') },
+  { nodeId: 'e', track: 3, name: 'Basic Title', start: 2, end: 5, capsule: '04311edf', file: '1-Line Basic Title 1 - Up', params: [{ label: 'Text', text: 'Hello' }] },
+];
+window.__replaced = [];
+LT.initHost = async () => {};
+LT.mogrtCapsuleId = () => '';
+LT.confirm = async () => true;
+LT.callHost = async (fn, p) => fn === 'lt_seqInfo' ? { open: true, name: 'Seq 01', playhead: 0, videoTracks: 4, markers: [] }
+  : fn === 'lt_scanMGT' ? { sequence: 'Seq 01', clips: mockClips }
+  : fn === 'lt_selSig' ? (window.__sel ? window.__sel.clipName : '')
+  : fn === 'lt_readSelected' ? (() => { if (!window.__sel) throw new Error('Hãy chọn một clip lower third (MOGRT) trên timeline.'); return window.__sel; })()
+  : fn === 'lt_applySelected' ? (window.__applied = p, { missing: [] })
+  : fn === 'lt_upgradeSelected' ? (window.__replaced.push(p), { created: [{ name: 'LT · Robert', track: 3, from: 2 }], notes: [] }) : {};
+LT.store.set('libDir', 'H:\\Lib');
+</script>
+<script src="../lt-library-ppro/client/main.js"></script>
+</body></html>

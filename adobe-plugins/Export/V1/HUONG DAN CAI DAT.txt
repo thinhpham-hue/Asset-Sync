@@ -1,0 +1,25 @@
+﻿BỘ CÀI PLUGIN LOWER THIRD - V1 (Windows)
+
+CÀI ĐẶT
+1. Chép cả thư mục này vào máy cần cài (nếu là file zip thì giải nén trước).
+2. Bấm đúp vào file cần cài:
+   - Team animation:  Cai After Effects - LT Publisher.bat
+   - Editor:          Cai Premiere - LT Library.bat
+   Nếu Windows hiện "Windows protected your PC": bấm More info > Run anyway.
+3. Thấy dòng "Đã cài..." thì nhấn phím bất kỳ để đóng cửa sổ.
+4. Tắt hẳn rồi mở lại After Effects / Premiere Pro.
+5. Mở plugin: Window > Extensions > LT Publisher (AE) hoặc LT Library (Premiere).
+6. Chọn thư mục thư viện chung trên Google Drive (chỉ cần làm một lần).
+
+YÊU CẦU
+- Windows, After Effects / Premiere Pro 2022 trở lên.
+- Máy đã mở được thư mục thư viện chung. Dùng tài khoản Google khác thì thư mục phải được
+  chia sẻ, rồi thêm lối tắt vào My Drive.
+- Máy editor cần cài các font mà template dùng (panel có ghi tên font).
+
+CẬP NHẬT BẢN MỚI
+Chạy lại file .bat trong bộ cài mới. Template, thư mục đã chọn và clip đã chèn không bị ảnh hưởng.
+
+GỠ CÀI ĐẶT
+Tắt Adobe, dán %APPDATA%\Adobe\CEP\extensions vào thanh địa chỉ File Explorer,
+rồi xoá thư mục com.ltstudio.publisher và/hoặc com.ltstudio.library.

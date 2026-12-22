@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="vi"><head><meta charset="utf-8"><title>LT Publisher (mock)</title>
+<link rel="stylesheet" href="../lt-publisher-ae/client/lib/style.css">
+<style>body{max-width:420px;border-right:1px solid #444;min-height:100vh}</style>
+</head><body><div id="app"></div>
+<script>
+// Giả lập môi trường CEP để xem layout panel AE trong trình duyệt (chỉ dùng khi phát triển).
+const thumb = (c) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect x="20" y="110" width="200" height="34" fill="${c}"/><rect x="20" y="146" width="140" height="18" fill="#fff"/></svg>`);
+window.require = (m) => m === 'path' ? { join: (...a) => a.join('\\') } : { existsSync: () => true, readdirSync: () => [], statSync: () => ({ isDirectory: () => true }) };
+</script>
+<script src="../lt-publisher-ae/client/lib/cep.js"></script>
+<script>
+const T = (show, name, cat, c, v) => ({ id: LT.slug(name), name, show, category: cat, version: v, thumbUrl: thumb(c), dir: show + '\\' + name, fields: [] });
+const lib = [T('Hoya', 'Hoya MiYOSMART', '', '#1e88e5', 3), T('Hoya', 'Hoya Speaker', 'Sự kiện', '#43a047', 1),
+  T('Hoya', 'Hoya Title Card', '', '#8e24aa', 2), T('Hoya', 'Hoya Location', 'Địa điểm', '#f4511e', 1),
+  T('Bản tin Sáng', 'Tin nhanh', 'Tin tức', '#e53935', 4), T('Bản tin Sáng', 'Phóng viên hiện trường', 'Tin tức', '#fdd835', 1),
+  T('', 'Lower third cũ', '', '#757575', 1)];
+LT.listTemplates = () => lib; LT.listShows = () => ['Hoya', 'Bản tin Sáng', 'Talkshow Tối'];
+LT.initHost = async () => {}; LT.reveal = () => {}; LT.pickFolder = () => 'H:\\My Drive\\Test Sync Lower Third';
+window.__calls = [];
+LT.callHost = async (fn, payload) => { window.__calls.push([fn, payload]);
+  if (fn === 'lt_setup') {
+    // Giả lập template Glaukos: control EG mang tên cũ, AE không cho đổi tên.
+    const ctrls = window.__ctrls || ['Dr. Lorem Ipsum', 'Dr. Lorem Ipsum Lorem Ipsum Lorem Ipsum Lorem Ipsum Lorem Ipsum'];
+    const controlOf = {}, unmatched = [];
+    payload.fields.forEach((f) => { if (f.egControl) controlOf[f.label] = f.egControl; else unmatched.push(f.label); });
+    return { added: [], existed: [], renamed: [], autoWidth: [], rich: [], warnings: [], controllers: ctrls, controlOf, unmatched };
+  }
+  if (fn !== 'lt_scan') return {};
+  return { name: 'Hoya MiYOSMART', egName: 'Hoya MiYOSMART', width: 1920, height: 1080, fps: 25, duration: 6, controllers: [],
+  textLayers: [
+    { index: 1, name: '#name', text: 'Dr. Lorem Ipsum', font: 'GalanoGrotesque-Bold', fontSize: 54, fontStyle: 'Bold', variants: [], isField: true, key: 'name' },
+    { index: 2, name: '#title', text: 'Co-Executive Officer & Co-Founder', font: 'GalanoGrotesque-Medium', fontSize: 34, fontStyle: 'Medium', variants: [], isField: true, key: 'title' },
+    { index: 3, name: 'Dr. Ken Nishai', text: 'Dr. Ken Nishai', font: 'GalanoGrotesque-Bold', fontSize: 54, variants: [], isField: false, key: '' }],
+  bgLayers: [{ name: '#bg-name', key: 'name', hasRect: true, hasTextLayer: true }], effects: ['Glow'], fonts: ['GalanoGrotesque-Bold', 'GalanoGrotesque-Medium'] }; };
+LT.store.set('libDir', 'H:\\My Drive\\Test Sync Lower Third');
+</script>
+<script src="../lt-publisher-ae/client/main.js"></script>
+</body></html>
