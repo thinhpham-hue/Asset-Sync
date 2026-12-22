@@ -39,6 +39,7 @@ Trong mỗi panel, chọn thư mục này một lần.
       template.mogrt       ← file Premiere dùng
       template.json        ← tên, show, các trường, giới hạn ký tự, font, phiên bản
       thumb.png            ← ảnh xem trước
+      fonts/               ← font template dùng (trừ Adobe Fonts)
 ```
 
 Template đăng từ bản cũ (nằm thẳng trong thư mục gốc) hiện ở mục **Chưa phân loại**. Muốn chuyển sang show nào thì đăng lại từ AE với show đó.
@@ -126,12 +127,15 @@ Với mỗi clip đang chọn, plugin tạo một clip mới ở track trống n
 **Premiere:** chọn template, bấm **Chọn ảnh**, kéo ảnh hoặc nhập X, Y (pixel, 0 là giữa khung) để đổi vị trí, dùng thanh trượt hoặc lăn chuột để phóng, rồi chèn.
 - **Hiện mờ ảnh mẫu**: ảnh mẫu của template hiện mờ đè lên ô canh ảnh để chỉnh người cho khớp cỡ và vị trí. Chỉ hiện trong panel, không xuất ra clip.
 - Đổi ảnh của clip đã chèn: chọn clip, đổi hoặc canh lại ảnh, bấm **Cập nhật clip với ảnh mới**. Clip được thay ngay tại chỗ.
-  - Sát bên có clip khác, không đủ chỗ cho cả độ dài template: clip chuyển lên track trên.
-  - Clip có effect thêm tay, keyframe Motion/Opacity, transition hoặc bị cắt phần đầu: tạo clip mới ở track trên và giữ clip cũ, để không mất phần đó.
+  - Panel đổi file ảnh của chính clip đó, không chèn template mới: effect, keyframe, transition, đoạn cắt đều giữ nguyên, project không thêm mục nào.
+  - **Ctrl+Z không hoàn tác việc đổi ảnh.** Muốn quay lại thì chọn lại ảnh cũ và bấm cập nhật.
+  - File ảnh cũ tự xoá, trừ bản mà project đã lưu (kể cả Auto-Save, Save As cùng thư mục) còn dùng. Giữ thư mục *Motion Graphics Template Media* cạnh file .prproj.
+  - Clip được chép ra nhiều chỗ (copy/paste, nhân bản sequence) dùng chung một file ảnh: panel chèn bản riêng cho clip đang chọn, các clip kia giữ ảnh cũ.
+    Khi đó, clip có effect thêm tay, keyframe, transition hoặc bị cắt phần đầu thì clip cũ được giữ và bản mới nằm ở track trên.
 - Tab Hàng loạt chưa hỗ trợ template có ảnh.
 
 Cách hoạt động: Premiere không cho script đổi ảnh trên clip, nên panel tạo một MOGRT riêng chứa ảnh đã cắt. Mỗi bản có `capsuleName` riêng
-(`<tên> v<bản> p-<mã>`); trùng tên thì Premiere hiện lại ảnh cũ trong bộ nhớ đệm. **Đừng đổi tên** mục này trong Project panel, vì panel nhận ra clip qua tên đó.
+(`<tên> v<bản> p-<mã>`); trùng tên thì Premiere hiện lại ảnh cũ trong bộ nhớ đệm. Panel nhận ra clip qua tên file `.aegraphic` này, nên **đừng đổi tên file**. Khi đổi ảnh, panel ghi một `.aegraphic` mới cạnh file cũ rồi gọi `changeMediaPath`.
 
 ## In đậm / nghiêng / chỉ số trên từng chữ
 
@@ -151,7 +155,9 @@ Lưu ý: định dạng từng chữ dùng font gốc của layer cho phần ch�
 
 ## Giới hạn và điểm cần thử trên máy thật
 
-- **Font**: máy editor phải có font mà template dùng. Panel hiển thị danh sách font cần có; nên dùng Adobe Fonts để tự đồng bộ.
+- **Font**: khi đăng, plugin chép font của template vào thư mục `fonts`. Ở Premiere, máy thiếu font thì panel báo và có nút cài (không cần quyền admin), cài xong mở lại Premiere.
+  - Adobe Fonts không chép được: bật font đó trong Creative Cloud. Font mua: chỉ kèm khi giấy phép cho chia sẻ trong team.
+  - Template đăng trước khi có tính năng này phải đăng lại một lần mới có font.
 - **Thumbnail**: plugin thử `saveFrameToPng` (nhanh, không chính thức). Nếu không được, plugin render 1 khung PNG qua Render Queue: các mục khác đang chờ render được tạm tắt rồi bật lại, mục thêm vào được xóa sau khi render.
 - **Text nhiều style** (một layer có nhiều font/màu): khi đổi text trong Premiere, toàn bộ chữ lấy style của ký tự đầu tiên.
 - **CEP**: Adobe đang chuyển dần sang UXP. CEP vẫn chạy trên AE/Premiere hiện tại. Khi Adobe ngừng hẳn CEP, phần giao diện có thể chuyển sang UXP và giữ nguyên logic.

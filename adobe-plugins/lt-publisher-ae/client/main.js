@@ -321,9 +321,10 @@ async function publish() {
     // Đọc capsuleID của bản cũ trước khi ghi đè để lưu vào lịch sử.
     const prevCapsule = prev ? (prev.capsuleId || (fs.existsSync(mogrtPath) ? LT.mogrtCapsuleId(mogrtPath) : '')) : '';
     removePath(mogrtPath);
-    // Premiere nhận template qua tên bên trong MOGRT: hai bản trùng tên thì có thể hiện lại bản cũ → mỗi phiên bản một tên.
+    // Trùng cả tên lẫn capsuleID với bản đã chèn thì Premiere báo lỗi import, trùng tên thì ảnh trong template có thể
+    // hiện lại bản cũ → mỗi lần đăng một tên và một capsuleID mới.
     const version = (prev?.version || 0) + 1;
-    LT.mogrtWithPhotos(path.join(tmp, exported[0]), [], `${state.meta.name.trim()} · ${show} v${version}`.replace(/[\\/:*?"<>|]/g, '-'), mogrtPath, true);
+    LT.mogrtWithPhotos(path.join(tmp, exported[0]), [], `${state.meta.name.trim()} · ${show} v${version}`.replace(/[\\/:*?"<>|]/g, '-'), mogrtPath);
     const capsuleId = LT.mogrtCapsuleId(mogrtPath);
     const capsuleHistory = [...new Set([...(prev?.capsuleHistory || []), prevCapsule].filter((c) => c && c !== capsuleId))];
 

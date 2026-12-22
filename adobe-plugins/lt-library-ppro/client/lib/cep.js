@@ -360,26 +360,36 @@ $r = [IntPtr]::Zero
     return zipData(en);
   }
 
+  const swapEntries = (aegraphic, photos) => {
+    const left = new Map(photos.map((p) => [p.entry, p.data]));
+    const inner = zipEntries(aegraphic).map((x) => {
+      if (!left.has(x.name)) return x;
+      const d = left.get(x.name); left.delete(x.name);
+      return withData(x, d);
+    });
+    if (left.size) throw new Error('Không tìm thấy ảnh gốc trong template. Nhờ team animation đăng lại từ AE.');
+    return writeZip(inner);
+  };
+
+  /** Bản .aegraphic (file Premiere giữ cho clip đã chèn) với ảnh khác, ghi ra outFile. */
+  function aegraphicWithPhotos(srcFile, photos, outFile) {
+    fs.writeFileSync(outFile, swapEntries(fs.readFileSync(srcFile), photos));
+    return outFile;
+  }
+
   /**
    * Tạo MOGRT mới với ảnh khác. photos: [{ entry, data }].
    * name PHẢI khác nhau giữa các bản: trùng tên thì Premiere lấy lại ảnh cũ trong bộ nhớ đệm dù file đã đúng.
    */
-  function mogrtWithPhotos(srcFile, photos, name, outFile, keepId = false) {
+  function mogrtWithPhotos(srcFile, photos, name, outFile) {
     const B = require('buffer').Buffer;
     const outer = zipEntries(fs.readFileSync(srcFile)).map((en) => {
       if (en.name === 'project.aegraphic') {
-        const left = new Map(photos.map((p) => [p.entry, p.data]));
-        const inner = zipEntries(zipData(en)).map((x) => {
-          if (!left.has(x.name)) return x;
-          const d = left.get(x.name); left.delete(x.name);
-          return withData(x, d);
-        });
-        if (left.size) throw new Error('Không tìm thấy ảnh gốc trong template. Nhờ team animation đăng lại từ AE.');
-        return withData(en, writeZip(inner));
+        return withData(en, swapEntries(zipData(en), photos));
       }
       if (en.name === 'definition.json') {
         const def = JSON.parse(zipData(en).toString('utf8').replace(/^\uFEFF/, ''));
-        if (!keepId) def.capsuleID = require('crypto').randomUUID();
+        def.capsuleID = require('crypto').randomUUID();
         def.capsuleName = name;
         (def.capsuleNameLocalized?.strDB || []).forEach((s) => { s.str = name; });
         return withData(en, B.from(JSON.stringify(def), 'utf8'));
@@ -463,5 +473,5 @@ $r = [IntPtr]::Zero
     });
   }
 
-  window.LT = { fontNames, installedFonts, missingFonts, installFonts, FONT_PS1, mogrtPhoto, mogrtFootage, mogrtWithPhotos, pickImage, findMovedLib, watchLibrary, mogrtCapsuleId, readZipEntry, confirm: confirmBox, listShows, filterTemplates, showLabel, fileUrl, reveal, NO_SHOW, fs, path, initHost, callHost, pickFolder, listTemplates, slug, store, h, toast };
+  window.LT = { fontNames, installedFonts, missingFonts, installFonts, FONT_PS1, mogrtPhoto, mogrtFootage, mogrtWithPhotos, aegraphicWithPhotos, pickImage, findMovedLib, watchLibrary, mogrtCapsuleId, readZipEntry, confirm: confirmBox, listShows, filterTemplates, showLabel, fileUrl, reveal, NO_SHOW, fs, path, initHost, callHost, pickFolder, listTemplates, slug, store, h, toast };
 })();

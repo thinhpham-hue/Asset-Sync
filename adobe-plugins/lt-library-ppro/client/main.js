@@ -182,10 +182,8 @@ async function restorePhotos(clip) {
 const photosDirty = (t) => (t.photos || []).some((s) => state.photos[s.label]?.dirty);
 const photosMissing = (t) => (t.photos || []).filter((s) => !state.photos[s.label]?.img).map((s) => s.label);
 
-/** Đường dẫn MOGRT để chèn: template có ảnh thì đóng gói một bản riêng chứa ảnh đã canh. */
-async function mogrtFor(t) {
-  if (!t.photos?.length) return t.mogrtPath;
-  const { fs, path } = LT;
+/** Ảnh đã canh của template: { photos: [{ entry, data }], tag, name }. */
+async function renderPhotos(t) {
   const B = require('buffer').Buffer;
   const photos = [];
   for (const spec of t.photos) {
@@ -194,16 +192,71 @@ async function mogrtFor(t) {
     const blob = await new Promise((r) => c.toBlob(r, /\.jpe?g$/i.test(spec.entry) ? 'image/jpeg' : 'image/png', 0.95));
     photos.push({ entry: spec.entry, data: B.from(await blob.arrayBuffer()) });
   }
+  const tag = require('crypto').randomBytes(4).toString('hex');
+  return { photos, tag, name: `${safeName(t.name)} v${t.version} p-${tag}` };
+}
+
+/** Nhớ ảnh gốc và cách canh của mã này, để chọn lại clip là canh tiếp được. */
+function rememberPhotos(t, tag) {
+  const all = Object.entries(store.get('photos', {})).slice(-199);
+  all.push([tag, Object.fromEntries(t.photos.map((s) => { const p = state.photos[s.label]; return [s.label, { path: p.path, zoom: p.zoom, x: p.x, y: p.y }]; }))]);
+  store.set('photos', Object.fromEntries(all));
+}
+
+/** Đường dẫn MOGRT để chèn: template có ảnh thì đóng gói một bản riêng chứa ảnh đã canh. */
+async function mogrtFor(t) {
+  if (!t.photos?.length) return t.mogrtPath;
+  const { fs, path } = LT;
+  const { photos, tag, name } = await renderPhotos(t);
   const dir = path.join(require('os').tmpdir(), 'lt-library-photo');
   fs.mkdirSync(dir, { recursive: true });
   // Premiere chép MOGRT vào thư mục project lúc chèn → file tạm cũ hơn 1 giờ không còn cần.
   fs.readdirSync(dir).forEach((f) => { try { const q = path.join(dir, f); if (Date.now() - fs.statSync(q).mtimeMs > 3600e3) fs.unlinkSync(q); } catch (e) { /* đang dùng */ } });
-  const tag = require('crypto').randomBytes(4).toString('hex');
-  const file = LT.mogrtWithPhotos(t.mogrtPath, photos, `${safeName(t.name)} v${t.version} p-${tag}`, path.join(dir, tag + '.mogrt'));
-  const all = Object.entries(store.get('photos', {})).slice(-199);
-  all.push([tag, Object.fromEntries(t.photos.map((s) => { const p = state.photos[s.label]; return [s.label, { path: p.path, zoom: p.zoom, x: p.x, y: p.y }]; }))]);
-  store.set('photos', Object.fromEntries(all));
+  const file = LT.mogrtWithPhotos(t.mogrtPath, photos, name, path.join(dir, tag + '.mogrt'));
+  rememberPhotos(t, tag);
   return file;
+}
+
+/**
+ * Dọn file ảnh cũ của một clip. Giữ bản đang dùng và bản mà một project đã lưu còn trỏ tới (kể cả Auto-Save,
+ * bản Save As cùng thư mục): đóng Premiere không lưu vẫn còn hình. Ctrl+Z của Premiere không hoàn tác việc đổi file.
+ */
+function prunePhotoFiles(dir, project, now) {
+  const { fs, path } = LT;
+  const mtime = (f) => { try { return fs.statSync(f).mtimeMs; } catch (e) { return 0; } };
+  const saves = [];
+  const base = path.dirname(project);
+  for (const d of [base, path.join(base, 'Adobe Premiere Pro Auto-Save')]) {
+    try { fs.readdirSync(d).forEach((f) => { if (/\.prproj$/i.test(f)) saves.push(mtime(path.join(d, f))); }); } catch (e) { /* chưa có Auto-Save */ }
+  }
+  const files = fs.readdirSync(dir).filter((f) => / p-[0-9a-f]{8}\.aegraphic$/.test(f))
+    .map((f) => ({ f: path.join(dir, f), t: mtime(path.join(dir, f)) })).sort((a, b) => a.t - b.t);
+  const same = (a, b) => path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase();
+  const slack = 5000;
+  files.forEach((x, i) => {
+    if (same(x.f, now)) return;
+    const until = files[i + 1] ? files[i + 1].t : Infinity;
+    if (saves.some((s) => s >= x.t - slack && s <= until + slack)) return;
+    try { fs.unlinkSync(x.f); } catch (e) { /* Premiere còn giữ, lần sau dọn */ }
+  });
+}
+
+/** Đổi ảnh ngay trên file của clip đang chọn. Trả về null nếu phải dùng cách chèn thay clip. */
+async function swapPhotoInPlace(t) {
+  const { fs, path } = LT;
+  const target = await callHost('lt_photoTarget');
+  // Clip chép ra nhiều chỗ dùng chung một file: đổi file là đổi ảnh của tất cả → chèn bản riêng cho clip này.
+  if (target.shared || !/\.aegraphic$/i.test(target.file) || !fs.existsSync(target.file)) return null;
+  const { photos, tag, name } = await renderPhotos(t);
+  const dir = path.dirname(target.file), file = path.join(dir, name + '.aegraphic');
+  LT.aegraphicWithPhotos(target.file, photos, file);
+  let r;
+  try { r = await callHost('lt_swapPhoto', { nodeId: target.nodeId, file, values: hostValues(t, state.values), defaults: hostDefaults(t) }); }
+  catch (e) { try { fs.unlinkSync(file); } catch (e2) { /* để lần dọn sau */ } throw e; }
+  if (!r.ok) { try { fs.unlinkSync(file); } catch (e) { /* để lần dọn sau */ } return null; }
+  rememberPhotos(t, tag);
+  try { prunePhotoFiles(dir, target.project, file); } catch (e) { /* dọn file không được thì thôi */ }
+  return r;
 }
 
 /** Ảnh mẫu của template, thu nhỏ để hiện mờ (chỉ trong panel, không xuất ra clip). Nhớ lại theo từng phiên bản. */
@@ -546,6 +599,15 @@ async function upgradeSelected(t, inPlace = false) {
   if (t.photos?.length && state.clip?.count > 1) return toast('Template có ảnh: chọn từng clip một để mỗi người đúng ảnh của mình.', 'error');
   state.busy = true; render();
   try {
+    const swapped = inPlace && await swapPhotoInPlace(t);
+    if (swapped) {
+      toast(swapped.missing?.length ? `Đã đổi ảnh, nhưng không tìm thấy trường: ${swapped.missing.join(', ')}` : 'Đã cập nhật clip với ảnh mới',
+        swapped.missing?.length ? 'error' : 'success');
+      state.busy = false;
+      await readClip(true);
+      render();
+      return;
+    }
     const r = await callHost('lt_upgradeSelected', { mogrtPath: await mogrtFor(t), duration: t.duration || 0,
       values: state.clip ? hostValues(t, state.values) : null, inPlace });
     const one = inPlace && r.created[0];

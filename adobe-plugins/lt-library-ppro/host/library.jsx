@@ -203,7 +203,13 @@ function lt_readSelected() {
   var mogrtName = '', capsule = '';
   try { mogrtName = item.projectItem.name; } catch (e2) {}
   // Premiere giải nén MOGRT vào thư mục mang tên capsuleID → biết clip dùng template nào, bản nào.
-  try { var mp = String(item.projectItem.getMediaPath()).split(/[\\\/]/); capsule = mp.length > 1 ? mp[mp.length - 2] : ''; } catch (e3) {}
+  try {
+    var mp = String(item.projectItem.getMediaPath()).split(/[\\\/]/);
+    capsule = mp.length > 1 ? mp[mp.length - 2] : '';
+    // Clip đã đổi ảnh tại chỗ: tên file mới là đúng, tên mục trong Project panel vẫn là của ảnh đầu tiên.
+    var pf = /^(.* v\d+ p-[0-9a-f]{8})\.aegraphic$/.exec(mp[mp.length - 1]);
+    if (pf) mogrtName = pf[1];
+  } catch (e3) {}
   var count = 0;
   try { var sel = seq.getSelection(); for (var s = 0; s < sel.length; s++) if (sel[s].isMGT && sel[s].isMGT()) count++; } catch (e4) {}
   return { clipName: item.name, mogrtName: mogrtName, capsule: capsule, count: count, start: item.start.seconds, params: params };
@@ -215,6 +221,32 @@ function lt_applySelected(p) {
   var item = lt_selectedMGT(seq);
   if (!item) throw new Error('Hãy chọn một clip lower third (MOGRT) trên timeline.');
   return { missing: lt_applyValues(item, p.values, p.defaults) };
+}
+
+/** File của clip có ảnh đang chọn, và có clip nào khác dùng chung file đó không (clip chép ra bằng copy/paste). */
+function lt_photoTarget() {
+  var seq = lt_seq(), item = lt_selectedMGT(seq);
+  if (!item) throw new Error('Hãy chọn một clip intro trên timeline.');
+  var id = item.projectItem.nodeId, uses = 0, seqs = app.project.sequences;
+  for (var s = 0; s < seqs.numSequences && uses < 2; s++) {
+    for (var t = 0; t < seqs[s].videoTracks.numTracks && uses < 2; t++) {
+      var clips = seqs[s].videoTracks[t].clips;
+      for (var i = 0; i < clips.numItems && uses < 2; i++) {
+        try { if (clips[i].projectItem.nodeId === id) uses++; } catch (e) {}
+      }
+    }
+  }
+  return { nodeId: item.nodeId, file: String(item.projectItem.getMediaPath()), shared: uses !== 1, project: String(app.project.path) };
+}
+
+/** Trỏ clip đang chọn sang file ảnh mới: effect, keyframe, transition, đoạn cắt đều giữ nguyên. */
+function lt_swapPhoto(p) {
+  var item = lt_selectedMGT(lt_seq());
+  if (!item || item.nodeId !== p.nodeId) throw new Error('Clip đang chọn đã đổi. Chọn lại clip rồi bấm cập nhật.');
+  item.projectItem.changeMediaPath(p.file, true);
+  var now = String(item.projectItem.getMediaPath()).replace(/\\/g, '/').toLowerCase();
+  if (now !== String(p.file).replace(/\\/g, '/').toLowerCase()) return { ok: false, missing: [] };
+  return { ok: true, missing: lt_applyValues(item, p.values, p.defaults) };
 }
 
 /* ---------- Tạo clip mới từ template khác, giữ nội dung clip đang chọn ---------- */
