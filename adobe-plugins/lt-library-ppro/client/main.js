@@ -557,7 +557,7 @@ function fontNotice(t) {
       btn.disabled = true; btn.textContent = 'Đang cài…';
       try {
         await LT.installFonts(can.map((f) => LT.path.join(t.dir, 'fonts', f.file)));
-        toast('Đã cài font. Lưu project rồi mở lại Premiere để chữ hiện đúng.', 'success');
+        toast(`Đã cài font. Lưu project rồi mở lại ${window.LTR ? 'panel' : 'Premiere'} để chữ hiện đúng.`, 'success');
       } catch (e) { toast(e.message, 'error'); }
       render();
     } }, `Cài ${can.length} font còn thiếu`) : null;

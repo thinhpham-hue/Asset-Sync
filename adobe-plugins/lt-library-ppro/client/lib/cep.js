@@ -346,6 +346,9 @@ $r = [IntPtr]::Zero
     return zipEntries(zipData(en));
   };
 
+  /** Mọi file trong project After Effects của MOGRT: [{ name, data() }]. */
+  const aegraphicFiles = (file) => inAegraphic(fs.readFileSync(file)).map((x) => ({ name: x.name, data: () => zipData(x) }));
+
   /** Đường dẫn (trong project.aegraphic) của file ảnh có tên fileName; '' nếu không có hoặc trùng tên. */
   function mogrtFootage(file, fileName) {
     const want = fileName.normalize('NFC').toLowerCase();
@@ -473,5 +476,5 @@ $r = [IntPtr]::Zero
     });
   }
 
-  window.LT = { fontNames, installedFonts, missingFonts, installFonts, FONT_PS1, mogrtPhoto, mogrtFootage, mogrtWithPhotos, aegraphicWithPhotos, pickImage, findMovedLib, watchLibrary, mogrtCapsuleId, readZipEntry, confirm: confirmBox, listShows, filterTemplates, showLabel, fileUrl, reveal, NO_SHOW, fs, path, initHost, callHost, pickFolder, listTemplates, slug, store, h, toast };
+  window.LT = { fontNames, installedFonts, missingFonts, installFonts, FONT_PS1, mogrtPhoto, mogrtFootage, mogrtWithPhotos, aegraphicWithPhotos, aegraphicFiles, pickImage, findMovedLib, watchLibrary, mogrtCapsuleId, readZipEntry, confirm: confirmBox, listShows, filterTemplates, showLabel, fileUrl, reveal, NO_SHOW, fs, path, initHost, callHost, pickFolder, listTemplates, slug, store, h, toast };
 })();

@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self' file: data: blob: 'unsafe-inline'; connect-src 'none'" />
+  <title>LT Library</title>
+  <link rel="stylesheet" href="client/lib/style.css" />
+  <style>
+    body { padding-bottom: 44px; }
+    #ltr-bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; align-items: center; padding: 6px 10px;
+      background: #161616; border-top: 1px solid #333; font-size: 11px; color: #aaa; z-index: 5; }
+    #ltr-bar.busy { color: #fff; background: #1d3557; }
+    #ltr-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="ltr-bar"><span id="ltr-text"></span><button id="ltr-dir">Đổi thư mục</button></div>
+  <script src="client/lib/cep.js"></script>
+  <script src="host/ae.js"></script>
+  <script src="host/resolve-host.js"></script>
+  <script src="client/main.js"></script>
+</body>
+</html>

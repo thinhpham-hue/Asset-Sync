@@ -1,0 +1,7 @@
+{
+  "name": "lt-library-resolve",
+  "productName": "LT Library",
+  "version": "1.0.0",
+  "description": "Thu vien lower third cho DaVinci Resolve Studio",
+  "main": "main.js"
+}

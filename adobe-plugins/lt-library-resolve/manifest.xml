@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<BlackmagicDesign>
+    <Plugin>
+        <Id>com.ltstudio.library.resolve</Id>
+        <Name>LT Library</Name>
+        <Version>1.0.0</Version>
+        <Description>Lower third library, rendered by After Effects</Description>
+        <FilePath>main.js</FilePath>
+    </Plugin>
+</BlackmagicDesign>

@@ -137,6 +137,23 @@ Với mỗi clip đang chọn, plugin tạo một clip mới ở track trống n
 Cách hoạt động: Premiere không cho script đổi ảnh trên clip, nên panel tạo một MOGRT riêng chứa ảnh đã cắt. Mỗi bản có `capsuleName` riêng
 (`<tên> v<bản> p-<mã>`); trùng tên thì Premiere hiện lại ảnh cũ trong bộ nhớ đệm. Panel nhận ra clip qua tên file `.aegraphic` này, nên **đừng đổi tên file**. Khi đổi ảnh, panel ghi một `.aegraphic` mới cạnh file cũ rồi gọi `changeMediaPath`.
 
+## DaVinci Resolve Studio (`lt-library-resolve`)
+
+Resolve không đọc được MOGRT, nên panel cho After Effects render ngầm lower third ra MOV ProRes 4444 nền trong suốt rồi đặt lên timeline.
+Giao diện và thư viện dùng chung với bản Premiere.
+
+**Cần có:** Windows, DaVinci Resolve **Studio**, After Effects (đã bật *Preferences › Scripting & Expressions › Allow Scripts to Write Files and Access Network*), và font của template.
+**Cài:** `install-resolve.ps1`, khởi động lại Resolve, mở **Workspace › Workflow Integrations › LT Library**.
+
+- Chèn, sửa chữ, đổi ảnh, đổi template, hàng loạt đều như bản Premiere, nhưng mỗi lần phải render lại. Thanh dưới cùng hiện tiến trình.
+- After Effects chạy phiên riêng (`-m -noui`), không đụng tới project AE đang mở.
+- File render nằm trong `Videos\LT Library Renders\<project>` (đổi được ở thanh dưới cùng). **Giữ file `.json` cạnh file `.mov`**: panel đọc lại chữ của clip từ đó. Thư mục `_templates` giữ bản template đã dùng để sửa clip cũ.
+- Sửa chữ tạo file MOV mới, file cũ không tự xoá (để Ctrl+Z và project đã lưu không mất hình). Dọn tay khi xong project.
+- Sửa chữ của clip được copy ra nhiều chỗ chỉ đổi clip đang chọn.
+
+Kỹ thuật: `preload.js` giả lập phần CEP mà giao diện gọi; `host/resolve-host.js` cài lại các lệnh của `library.jsx` bằng API Resolve; `host/ae.js` + `host/render.jsx` lo phần render.
+Nền comp được đặt về đen trước khi render vì AE trộn màu nền vào viền alpha, còn Resolve đọc file theo kiểu Premultiplied.
+
 ## In đậm / nghiêng / chỉ số trên từng chữ
 
 MOGRT bình thường chỉ cho định dạng cả dòng. Plugin xử lý việc định dạng từng chữ bằng expression **per-character styling** (cần AE/Premiere 2025 trở lên).
